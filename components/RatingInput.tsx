@@ -2,14 +2,23 @@
 
 import { RatingRubric } from "@/lib/db";
 
+export type ConfidenceLevel = "high" | "medium" | "low";
+
 interface RatingInputProps {
   rubrics: RatingRubric[];
   values: Record<string, number>;
   onChange: (ratings: Record<string, number>) => void;
   disabled?: boolean;
+  confidence?: Record<string, ConfidenceLevel>;
 }
 
-export function RatingInput({ rubrics, values, onChange, disabled }: RatingInputProps) {
+const confidenceColors: Record<ConfidenceLevel, string> = {
+  high: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300",
+  medium: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-300",
+  low: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300",
+};
+
+export function RatingInput({ rubrics, values, onChange, disabled, confidence }: RatingInputProps) {
   const handleChange = (key: string, value: number) => {
     onChange({
       ...values,
@@ -22,9 +31,20 @@ export function RatingInput({ rubrics, values, onChange, disabled }: RatingInput
       {rubrics.map((rubric) => (
         <div key={rubric.metric_key} className="space-y-2">
           <div className="flex justify-between items-center">
-            <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-              {rubric.display_name}
-            </label>
+            <div className="flex items-center gap-2">
+              <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                {rubric.display_name}
+              </label>
+              {confidence?.[rubric.metric_key] && (
+                <span
+                  className={`text-xs px-2 py-0.5 rounded-full ${
+                    confidenceColors[confidence[rubric.metric_key]]
+                  }`}
+                >
+                  {confidence[rubric.metric_key]}
+                </span>
+              )}
+            </div>
             <span className="text-sm font-bold text-blue-600 dark:text-blue-400">
               {values[rubric.metric_key] || rubric.min_value}
             </span>

@@ -3,8 +3,9 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Product, RatingRubric, Niche, AffiliateNetwork } from "@/lib/db";
-import { RatingInput } from "./RatingInput";
+import { RatingInput, ConfidenceLevel } from "./RatingInput";
 import { AsinLookup } from "./AsinLookup";
+import { ResearchPanel } from "./ResearchPanel";
 import { ImageUpload } from "./ImageUpload";
 
 interface ProductFormProps {
@@ -60,6 +61,8 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
     })) || []
   );
 
+  const [ratingConfidence, setRatingConfidence] = useState<Record<string, ConfidenceLevel>>({});
+
   // Fetch rubrics when niche changes
   useEffect(() => {
     if (formData.niche_id) {
@@ -106,6 +109,29 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
         setListings(prev => [...prev, newListing]);
       }
     }
+  };
+
+  const handleResearchComplete = (result: {
+    ratings: Record<string, { score: number; confidence: ConfidenceLevel }>;
+    tasting_notes: string;
+    pairing_suggestions: string;
+  }) => {
+    // Extract scores and confidence separately
+    const scores: Record<string, number> = {};
+    const confidence: Record<string, ConfidenceLevel> = {};
+
+    for (const [key, value] of Object.entries(result.ratings)) {
+      scores[key] = value.score;
+      confidence[key] = value.confidence;
+    }
+
+    setFormData(prev => ({
+      ...prev,
+      ratings: { ...prev.ratings, ...scores },
+      tasting_notes: prev.tasting_notes || result.tasting_notes,
+      pairing_suggestions: prev.pairing_suggestions || result.pairing_suggestions,
+    }));
+    setRatingConfidence(confidence);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -220,6 +246,17 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
         </div>
       </div>
 
+      {/* AI Research */}
+      <div className="card">
+        <h2 className="text-lg font-semibold mb-4">AI Research & Rating</h2>
+        <ResearchPanel
+          productName={formData.name}
+          nicheId={formData.niche_id}
+          onResearchComplete={handleResearchComplete}
+          disabled={loading}
+        />
+      </div>
+
       {/* ASIN Lookup */}
       <div className="card">
         <h2 className="text-lg font-semibold mb-4">Amazon Product Lookup</h2>
@@ -245,6 +282,7 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
             values={formData.ratings}
             onChange={(ratings) => setFormData(prev => ({ ...prev, ratings }))}
             disabled={loading}
+            confidence={ratingConfidence}
           />
         </div>
       )}
