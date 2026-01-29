@@ -6,6 +6,7 @@ import { ConfidenceLevel } from "./RatingInput";
 interface ResearchResult {
   ratings: Record<string, { score: number; confidence: ConfidenceLevel }>;
   summary: string;
+  types?: string[];
   tasting_notes: string;
   pairing_suggestions: string;
   sources: { url: string; title: string }[];

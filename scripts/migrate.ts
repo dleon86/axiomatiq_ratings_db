@@ -337,12 +337,50 @@ async function addNichePromptColumns() {
   console.log("Seeded cheese niche with prompt templates");
 }
 
+async function migrateTypeToArray() {
+  console.log("\nMigrating type column to JSONB array...");
+
+  // Check if already migrated (type is JSONB)
+  const columnCheck = await sql`
+    SELECT data_type FROM information_schema.columns
+    WHERE table_name = 'products' AND column_name = 'type'
+  `;
+
+  if (columnCheck.length > 0 && columnCheck[0].data_type === 'jsonb') {
+    console.log("Type column already JSONB, skipping migration");
+    return;
+  }
+
+  // Add new JSONB column
+  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS type_array JSONB DEFAULT '[]'`;
+
+  // Migrate existing comma-separated values to array
+  await sql`
+    UPDATE products
+    SET type_array = CASE
+      WHEN type IS NULL OR type = '' THEN '[]'::jsonb
+      ELSE (
+        SELECT COALESCE(jsonb_agg(trim(value)), '[]'::jsonb)
+        FROM unnest(string_to_array(type, ',')) AS value
+        WHERE trim(value) != ''
+      )
+    END
+  `;
+  console.log("Migrated existing type data to arrays");
+
+  // Drop old column and rename new
+  await sql`ALTER TABLE products DROP COLUMN type`;
+  await sql`ALTER TABLE products RENAME COLUMN type_array TO type`;
+  console.log("Replaced type column with JSONB array");
+}
+
 async function main() {
   try {
     await createSchema();
     await seedInitialData();
     await migrateExistingData();
     await addNichePromptColumns();
+    await migrateTypeToArray();
     console.log("\n=== Migration completed successfully! ===");
     process.exit(0);
   } catch (error) {

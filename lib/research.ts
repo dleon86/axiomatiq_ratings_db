@@ -1,7 +1,7 @@
 // lib/research.ts
 
 import { searchProduct, TavilySearchResult } from "./tavily";
-import { analyzeProductResearch, ResearchAnalysis } from "./anthropic";
+import { analyzeProductResearch, ResearchAnalysis, PromptTemplates } from "./anthropic";
 
 export interface ResearchResult extends ResearchAnalysis {
   sources: { url: string; title: string }[];
@@ -11,7 +11,8 @@ export interface ResearchResult extends ResearchAnalysis {
 export async function researchAndRateProduct(
   productName: string,
   niche: string,
-  rubrics: { metric_key: string; display_name: string; min_value: number; max_value: number }[]
+  rubrics: { metric_key: string; display_name: string; min_value: number; max_value: number }[],
+  prompts: PromptTemplates
 ): Promise<ResearchResult> {
   // Step 1: Search for product information
   const searchResponse = await searchProduct(productName, niche);
@@ -29,7 +30,8 @@ export async function researchAndRateProduct(
     productName,
     niche,
     rubrics,
-    searchContent
+    searchContent,
+    prompts
   );
 
   return {

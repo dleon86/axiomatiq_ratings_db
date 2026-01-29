@@ -64,7 +64,16 @@ export async function POST(request: NextRequest) {
     // Insert product
     const result = await sql`
       INSERT INTO products (niche_id, name, type, origin, ratings, tasting_notes, pairing_suggestions, cloudinary_url)
-      VALUES (${niche_id}, ${name}, ${type || null}, ${origin || null}, ${JSON.stringify(ratings || {})}, ${tasting_notes || null}, ${pairing_suggestions || null}, ${cloudinary_url || null})
+      VALUES (
+        ${niche_id},
+        ${name},
+        ${JSON.stringify(type || [])},
+        ${origin || null},
+        ${JSON.stringify(ratings || {})},
+        ${tasting_notes || null},
+        ${pairing_suggestions || null},
+        ${cloudinary_url || null}
+      )
       RETURNING id
     `;
 

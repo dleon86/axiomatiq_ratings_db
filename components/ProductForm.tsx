@@ -7,6 +7,7 @@ import { RatingInput, ConfidenceLevel } from "./RatingInput";
 import { AsinLookup } from "./AsinLookup";
 import { ResearchPanel } from "./ResearchPanel";
 import { ImageUpload } from "./ImageUpload";
+import { TypeComboBox } from "./TypeComboBox";
 
 interface ProductFormProps {
   product?: Product & { listings?: Array<{
@@ -42,7 +43,7 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
   const [formData, setFormData] = useState({
     niche_id: product?.niche_id || initialNicheId || (niches[0]?.id ?? 0),
     name: product?.name || "",
-    type: product?.type || "",
+    type: product?.type || [],
     origin: product?.origin || "",
     tasting_notes: product?.tasting_notes || "",
     pairing_suggestions: product?.pairing_suggestions || "",
@@ -113,6 +114,7 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
 
   const handleResearchComplete = (result: {
     ratings: Record<string, { score: number; confidence: ConfidenceLevel }>;
+    types?: string[];
     tasting_notes: string;
     pairing_suggestions: string;
   }) => {
@@ -128,6 +130,7 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
     setFormData(prev => ({
       ...prev,
       ratings: { ...prev.ratings, ...scores },
+      type: result.types || prev.type,
       tasting_notes: prev.tasting_notes || result.tasting_notes,
       pairing_suggestions: prev.pairing_suggestions || result.pairing_suggestions,
     }));
@@ -225,11 +228,10 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
           </div>
           <div>
             <label>Type</label>
-            <input
-              type="text"
-              value={formData.type}
-              onChange={(e) => setFormData(prev => ({ ...prev, type: e.target.value }))}
-              placeholder="e.g., Soft, Hard, Over-ear"
+            <TypeComboBox
+              selectedTypes={formData.type}
+              onTypesChange={(types) => setFormData(prev => ({ ...prev, type: types }))}
+              nicheId={formData.niche_id}
               disabled={loading}
             />
           </div>

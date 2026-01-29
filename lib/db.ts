@@ -43,7 +43,7 @@ export interface Product {
   id: number;
   niche_id: number;
   name: string;
-  type: string | null;
+  type: string[];
   origin: string | null;
   ratings: Record<string, number> | null;
   research_data: ResearchData | null;

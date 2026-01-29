@@ -8,6 +8,7 @@ export interface RatingWithConfidence {
 export interface ResearchAnalysis {
   ratings: Record<string, RatingWithConfidence>;
   summary: string;
+  types: string[];
   tasting_notes?: string;
   pairing_suggestions?: string;
 }
@@ -46,6 +47,7 @@ export async function analyzeProductResearch(
     "metric_key": { "score": 7, "confidence": "high" }
   },
   "summary": "2-3 sentence summary of what the research sources say about this product",
+  "types": ["Type1", "Type2"],
   "tasting_notes": "${descriptionPrompt}"`;
 
   if (includePairings) {
@@ -69,6 +71,8 @@ Determine confidence based on source agreement:
 - "high": 3+ sources agree or clear consensus
 - "medium": 1-2 sources, or mixed opinions
 - "low": No direct sources, you are extrapolating
+
+Also identify the product type(s). For cheese, common types include: Soft, Semi-soft, Semi-hard, Hard, Blue, Fresh, Bloomy-rind, Washed-rind, Aged, Smoked, etc. Return 1-3 types that best describe this product.
 
 Return ONLY valid JSON (no markdown, no explanation):
 ${jsonSchema}`;

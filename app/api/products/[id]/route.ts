@@ -77,7 +77,7 @@ export async function PUT(
       SET
         niche_id = ${niche_id},
         name = ${name},
-        type = ${type || null},
+        type = ${JSON.stringify(type || [])},
         origin = ${origin || null},
         ratings = ${JSON.stringify(ratings || {})},
         tasting_notes = ${tasting_notes || null},
