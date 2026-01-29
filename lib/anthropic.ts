@@ -8,15 +8,24 @@ export interface RatingWithConfidence {
 export interface ResearchAnalysis {
   ratings: Record<string, RatingWithConfidence>;
   summary: string;
-  tasting_notes: string;
-  pairing_suggestions: string;
+  tasting_notes?: string;
+  pairing_suggestions?: string;
 }
+
+export interface PromptTemplates {
+  descriptionPrompt: string | null;
+  pairingPrompt: string | null;
+}
+
+const DEFAULT_DESCRIPTION_PROMPT = "Descriptive notes based on research";
+const DEFAULT_PAIRING_PROMPT = "Recommendations based on research";
 
 export async function analyzeProductResearch(
   productName: string,
   niche: string,
   rubrics: { metric_key: string; display_name: string; min_value: number; max_value: number }[],
-  searchContent: string
+  searchContent: string,
+  prompts: PromptTemplates
 ): Promise<ResearchAnalysis> {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
@@ -26,6 +35,26 @@ export async function analyzeProductResearch(
   const rubricDescriptions = rubrics
     .map((r) => `- ${r.metric_key} (${r.display_name}): ${r.min_value}-${r.max_value} scale`)
     .join("\n");
+
+  // Build the JSON schema based on which prompts are provided
+  const descriptionPrompt = prompts.descriptionPrompt || DEFAULT_DESCRIPTION_PROMPT;
+  const includePairings = prompts.pairingPrompt !== null;
+  const pairingPrompt = prompts.pairingPrompt || DEFAULT_PAIRING_PROMPT;
+
+  let jsonSchema = `{
+  "ratings": {
+    "metric_key": { "score": 7, "confidence": "high" }
+  },
+  "summary": "2-3 sentence summary of what the research sources say about this product",
+  "tasting_notes": "${descriptionPrompt}"`;
+
+  if (includePairings) {
+    jsonSchema += `,
+  "pairing_suggestions": "${pairingPrompt}"`;
+  }
+
+  jsonSchema += `
+}`;
 
   const prompt = `You are rating ${niche} products for an affiliate website. Given this research about "${productName}":
 
@@ -42,14 +71,7 @@ Determine confidence based on source agreement:
 - "low": No direct sources, you are extrapolating
 
 Return ONLY valid JSON (no markdown, no explanation):
-{
-  "ratings": {
-    "metric_key": { "score": 7, "confidence": "high" }
-  },
-  "summary": "2-3 sentence summary of research findings",
-  "tasting_notes": "Descriptive tasting notes based on research",
-  "pairing_suggestions": "Pairing recommendations based on research"
-}`;
+${jsonSchema}`;
 
   const response = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",

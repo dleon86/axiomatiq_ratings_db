@@ -14,6 +14,10 @@ export interface Niche {
   name: string;
   slug: string;
   display_name: string | null;
+  description_prompt: string | null;
+  description_field_label: string | null;
+  pairing_prompt: string | null;
+  pairing_field_label: string | null;
   created_at: Date;
 }
 

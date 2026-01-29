@@ -301,11 +301,48 @@ async function migrateExistingData() {
   console.log("Data migration complete!");
 }
 
+async function addNichePromptColumns() {
+  console.log("\nAdding niche prompt columns...");
+
+  // Check if columns already exist
+  const columnCheck = await sql`
+    SELECT column_name FROM information_schema.columns
+    WHERE table_name = 'niches' AND column_name = 'description_prompt'
+  `;
+
+  if (columnCheck.length > 0) {
+    console.log("Niche prompt columns already exist, skipping");
+    return;
+  }
+
+  await sql`
+    ALTER TABLE niches
+    ADD COLUMN description_prompt TEXT,
+    ADD COLUMN description_field_label VARCHAR(100) DEFAULT 'Tasting Notes',
+    ADD COLUMN pairing_prompt TEXT,
+    ADD COLUMN pairing_field_label VARCHAR(100) DEFAULT 'Pairing Suggestions'
+  `;
+  console.log("Added prompt template columns to niches table");
+
+  // Seed cheese niche with rich prompts
+  await sql`
+    UPDATE niches
+    SET
+      description_prompt = '3-4 sentences covering: (1) visual appearance including rind/exterior, (2) texture when eaten, (3) specific flavor notes and taste progression, (4) aroma characteristics, (5) ideal serving temperature. Write in an engaging, descriptive style for food enthusiasts.',
+      description_field_label = 'Tasting Notes',
+      pairing_prompt = '2-3 sentences covering: (1) specific wine or beverage pairings with named varietals, (2) complementary foods like fruits, breads, or accompaniments, (3) serving context. Be specific rather than generic.',
+      pairing_field_label = 'Pairing Suggestions'
+    WHERE slug = 'cheese'
+  `;
+  console.log("Seeded cheese niche with prompt templates");
+}
+
 async function main() {
   try {
     await createSchema();
     await seedInitialData();
     await migrateExistingData();
+    await addNichePromptColumns();
     console.log("\n=== Migration completed successfully! ===");
     process.exit(0);
   } catch (error) {
