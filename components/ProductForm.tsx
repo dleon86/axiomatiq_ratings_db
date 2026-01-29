@@ -43,7 +43,7 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
   const [formData, setFormData] = useState({
     niche_id: product?.niche_id || initialNicheId || (niches[0]?.id ?? 0),
     name: product?.name || "",
-    type: product?.type || [],
+    type: Array.isArray(product?.type) ? product.type : [],
     origin: product?.origin || "",
     tasting_notes: product?.tasting_notes || "",
     pairing_suggestions: product?.pairing_suggestions || "",

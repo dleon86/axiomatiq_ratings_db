@@ -10,11 +10,14 @@ interface TypeComboBoxProps {
 }
 
 export function TypeComboBox({
-  selectedTypes,
+  selectedTypes: selectedTypesProp,
   onTypesChange,
   nicheId,
   disabled = false,
 }: TypeComboBoxProps) {
+  // Defensive: ensure selectedTypes is always an array
+  const selectedTypes = Array.isArray(selectedTypesProp) ? selectedTypesProp : [];
+
   const [availableTypes, setAvailableTypes] = useState<string[]>([]);
   const [inputValue, setInputValue] = useState("");
   const [isOpen, setIsOpen] = useState(false);
