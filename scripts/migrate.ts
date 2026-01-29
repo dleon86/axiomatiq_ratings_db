@@ -1,0 +1,317 @@
+import { config } from "dotenv";
+import { neon } from "@neondatabase/serverless";
+
+// Load environment variables from .env file
+config();
+
+const databaseUrl = process.env.POSTGRES_DATABASE_URL;
+if (!databaseUrl) {
+  throw new Error("POSTGRES_DATABASE_URL environment variable is required");
+}
+
+const sql = neon(databaseUrl);
+
+async function createSchema() {
+  console.log("Creating database schema...");
+
+  // Create niches table
+  await sql`
+    CREATE TABLE IF NOT EXISTS niches (
+      id SERIAL PRIMARY KEY,
+      name VARCHAR(100) NOT NULL,
+      slug VARCHAR(100) UNIQUE NOT NULL,
+      display_name VARCHAR(255),
+      created_at TIMESTAMP DEFAULT NOW()
+    )
+  `;
+  console.log("Created niches table");
+
+  // Create rating_rubrics table
+  await sql`
+    CREATE TABLE IF NOT EXISTS rating_rubrics (
+      id SERIAL PRIMARY KEY,
+      niche_id INT REFERENCES niches(id),
+      metric_key VARCHAR(100) NOT NULL,
+      display_name VARCHAR(255) NOT NULL,
+      description TEXT,
+      min_value INT DEFAULT 1,
+      max_value INT DEFAULT 10,
+      sort_order INT DEFAULT 0
+    )
+  `;
+  console.log("Created rating_rubrics table");
+
+  // Create trusted_sources table
+  await sql`
+    CREATE TABLE IF NOT EXISTS trusted_sources (
+      id SERIAL PRIMARY KEY,
+      niche_id INT REFERENCES niches(id),
+      domain VARCHAR(255) NOT NULL,
+      priority INT DEFAULT 0
+    )
+  `;
+  console.log("Created trusted_sources table");
+
+  // Create products table
+  await sql`
+    CREATE TABLE IF NOT EXISTS products (
+      id SERIAL PRIMARY KEY,
+      niche_id INT REFERENCES niches(id),
+      name VARCHAR(255) NOT NULL,
+      type VARCHAR(100),
+      origin VARCHAR(100),
+      ratings JSONB,
+      research_data JSONB,
+      tasting_notes TEXT,
+      pairing_suggestions TEXT,
+      cloudinary_url VARCHAR(500),
+      created_at TIMESTAMP DEFAULT NOW(),
+      updated_at TIMESTAMP DEFAULT NOW()
+    )
+  `;
+  console.log("Created products table");
+
+  // Create affiliate_networks table
+  await sql`
+    CREATE TABLE IF NOT EXISTS affiliate_networks (
+      id SERIAL PRIMARY KEY,
+      name VARCHAR(100) NOT NULL,
+      api_type VARCHAR(50),
+      credentials JSONB,
+      created_at TIMESTAMP DEFAULT NOW()
+    )
+  `;
+  console.log("Created affiliate_networks table");
+
+  // Create product_listings table
+  await sql`
+    CREATE TABLE IF NOT EXISTS product_listings (
+      id SERIAL PRIMARY KEY,
+      product_id INT REFERENCES products(id),
+      network_id INT REFERENCES affiliate_networks(id),
+      external_id VARCHAR(50),
+      affiliate_url VARCHAR(500),
+      current_price DECIMAL(10,2),
+      price_updated_at TIMESTAMP,
+      weight VARCHAR(50),
+      unit VARCHAR(20),
+      raw_api_data JSONB,
+      created_at TIMESTAMP DEFAULT NOW(),
+      updated_at TIMESTAMP DEFAULT NOW()
+    )
+  `;
+  console.log("Created product_listings table");
+
+  // Create blog_posts table
+  await sql`
+    CREATE TABLE IF NOT EXISTS blog_posts (
+      id SERIAL PRIMARY KEY,
+      title VARCHAR(255) NOT NULL,
+      slug VARCHAR(255) UNIQUE NOT NULL,
+      content TEXT NOT NULL,
+      excerpt TEXT,
+      featured_image VARCHAR(500),
+      status VARCHAR(20) DEFAULT 'draft',
+      published_at TIMESTAMP,
+      created_at TIMESTAMP DEFAULT NOW(),
+      updated_at TIMESTAMP DEFAULT NOW()
+    )
+  `;
+  console.log("Created blog_posts table");
+
+  console.log("Schema creation complete!");
+}
+
+async function seedInitialData() {
+  console.log("\nSeeding initial data...");
+
+  // Check if cheese niche already exists
+  const existingNiche = await sql`SELECT id FROM niches WHERE slug = 'cheese' LIMIT 1`;
+
+  let cheeseNicheId: number;
+
+  if (existingNiche.length > 0) {
+    cheeseNicheId = existingNiche[0].id;
+    console.log("Cheese niche already exists, skipping creation");
+  } else {
+    // Create cheese niche
+    const nicheResult = await sql`
+      INSERT INTO niches (name, slug, display_name)
+      VALUES ('cheese', 'cheese', 'Artisan Cheeses')
+      RETURNING id
+    `;
+    cheeseNicheId = nicheResult[0].id;
+    console.log("Created cheese niche");
+
+    // Create rating rubrics for cheese
+    const rubrics = [
+      { key: "flavor_intensity", name: "Flavor Intensity", desc: "How bold and pronounced is the flavor?" },
+      { key: "complexity", name: "Complexity", desc: "How many layers of flavor are present?" },
+      { key: "creaminess", name: "Creaminess", desc: "How smooth and creamy is the texture?" },
+      { key: "overall_rating", name: "Overall Rating", desc: "Overall quality assessment" },
+    ];
+
+    for (let i = 0; i < rubrics.length; i++) {
+      await sql`
+        INSERT INTO rating_rubrics (niche_id, metric_key, display_name, description, min_value, max_value, sort_order)
+        VALUES (${cheeseNicheId}, ${rubrics[i].key}, ${rubrics[i].name}, ${rubrics[i].desc}, 1, 10, ${i})
+      `;
+    }
+    console.log("Created cheese rating rubrics");
+
+    // Create trusted sources for cheese
+    const sources = ["cheese.com", "seriouseats.com", "culturecheese.com"];
+    for (let i = 0; i < sources.length; i++) {
+      await sql`
+        INSERT INTO trusted_sources (niche_id, domain, priority)
+        VALUES (${cheeseNicheId}, ${sources[i]}, ${sources.length - i})
+      `;
+    }
+    console.log("Created cheese trusted sources");
+  }
+
+  // Create Amazon US network if not exists
+  const existingNetwork = await sql`SELECT id FROM affiliate_networks WHERE name = 'Amazon US' LIMIT 1`;
+
+  if (existingNetwork.length === 0) {
+    await sql`
+      INSERT INTO affiliate_networks (name, api_type)
+      VALUES ('Amazon US', 'paapi')
+    `;
+    console.log("Created Amazon US network");
+  } else {
+    console.log("Amazon US network already exists");
+  }
+
+  console.log("Initial data seeding complete!");
+}
+
+async function migrateExistingData() {
+  console.log("\nChecking for existing data to migrate...");
+
+  // Check if old tables exist
+  const oldTablesExist = await sql`
+    SELECT EXISTS (
+      SELECT FROM information_schema.tables
+      WHERE table_name = 'expert_food_ratings'
+    ) as exists
+  `;
+
+  if (!oldTablesExist[0].exists) {
+    console.log("No legacy tables found, skipping migration");
+    return;
+  }
+
+  console.log("Found legacy tables, migrating data...");
+
+  // Get the cheese niche ID
+  const cheeseNiche = await sql`SELECT id FROM niches WHERE slug = 'cheese' LIMIT 1`;
+  if (cheeseNiche.length === 0) {
+    console.log("Cheese niche not found, cannot migrate");
+    return;
+  }
+  const cheeseNicheId = cheeseNiche[0].id;
+
+  // Get Amazon US network ID
+  const amazonNetwork = await sql`SELECT id FROM affiliate_networks WHERE name = 'Amazon US' LIMIT 1`;
+  if (amazonNetwork.length === 0) {
+    console.log("Amazon US network not found, cannot migrate");
+    return;
+  }
+  const amazonNetworkId = amazonNetwork[0].id;
+
+  // Migrate products from expert_food_ratings
+  const existingProducts = await sql`SELECT * FROM expert_food_ratings`;
+  console.log(`Found ${existingProducts.length} products to migrate`);
+
+  for (const oldProduct of existingProducts) {
+    // Get the product name - check different possible column names
+    const productName = oldProduct.name || oldProduct.cheese_name || oldProduct.product_name;
+
+    if (!productName) {
+      console.log(`Skipping product with no name (id: ${oldProduct.id})`);
+      continue;
+    }
+
+    // Check if product already migrated
+    const existing = await sql`
+      SELECT id FROM products WHERE name = ${productName} AND niche_id = ${cheeseNicheId} LIMIT 1
+    `;
+
+    if (existing.length > 0) {
+      console.log(`Product "${productName}" already migrated, skipping`);
+      continue;
+    }
+
+    // Build ratings JSONB
+    const ratings: Record<string, number> = {};
+    if (oldProduct.flavor_intensity) ratings.flavor_intensity = oldProduct.flavor_intensity;
+    if (oldProduct.complexity) ratings.complexity = oldProduct.complexity;
+    if (oldProduct.creaminess) ratings.creaminess = oldProduct.creaminess;
+    if (oldProduct.overall_rating) ratings.overall_rating = oldProduct.overall_rating;
+
+    // Insert new product
+    const newProduct = await sql`
+      INSERT INTO products (niche_id, name, type, origin, ratings, tasting_notes, pairing_suggestions, cloudinary_url)
+      VALUES (
+        ${cheeseNicheId},
+        ${productName},
+        ${oldProduct.type || oldProduct.cheese_type || null},
+        ${oldProduct.origin || null},
+        ${JSON.stringify(ratings)},
+        ${oldProduct.tasting_notes || null},
+        ${oldProduct.pairing_suggestions || null},
+        ${oldProduct.cloudinary_url || null}
+      )
+      RETURNING id
+    `;
+
+    console.log(`Migrated product: ${productName}`);
+
+    // Migrate affiliate links if they exist
+    try {
+      const affiliateLinks = await sql`
+        SELECT * FROM affiliate_links WHERE product_id = ${oldProduct.id}
+      `;
+
+      for (const link of affiliateLinks) {
+        await sql`
+          INSERT INTO product_listings (product_id, network_id, external_id, affiliate_url, current_price, weight, unit, price_updated_at)
+          VALUES (
+            ${newProduct[0].id},
+            ${amazonNetworkId},
+            ${link.asin || null},
+            ${link.affiliate_url || null},
+            ${link.current_price || null},
+            ${link.weight || null},
+            ${link.unit || null},
+            ${link.price_updated_at || null}
+          )
+        `;
+      }
+
+      if (affiliateLinks.length > 0) {
+        console.log(`  Migrated ${affiliateLinks.length} affiliate links`);
+      }
+    } catch (e) {
+      // affiliate_links table might not exist
+    }
+  }
+
+  console.log("Data migration complete!");
+}
+
+async function main() {
+  try {
+    await createSchema();
+    await seedInitialData();
+    await migrateExistingData();
+    console.log("\n=== Migration completed successfully! ===");
+    process.exit(0);
+  } catch (error) {
+    console.error("Migration failed:", error);
+    process.exit(1);
+  }
+}
+
+main();
