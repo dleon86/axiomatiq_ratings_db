@@ -5,7 +5,7 @@
 **Product Name:** Axiomatiq Ratings DB
 **Type:** Personal affiliate product management tool
 **Owner:** Single user (Danny)
-**Last Updated:** 2026-01-28
+**Last Updated:** 2026-01-29
 
 ### Vision
 
@@ -84,55 +84,51 @@ Doing this manually is time-consuming and inconsistent. AI can automate research
 | Data migration | Done | 27 cheese products |
 | Amazon PAAPI | **Blocked** | Need 3 sales for eligibility |
 
-### Phase 2: AI-Powered Ratings (NEXT)
+### Phase 2: AI-Powered Ratings (IN PROGRESS - 75%)
 
 #### 2.1 Product Research Pipeline
 
 **Goal:** Given a product name/ASIN, automatically gather research from trusted sources.
 
-| Feature | Priority | Description |
-|---------|----------|-------------|
-| Web search integration | P0 | Serper API for web search |
-| Source scraping | P1 | Extract relevant content from search results |
-| Trusted source weighting | P1 | Prioritize known review sites (e.g., seriouseats.com for cheese) |
-| Research caching | P2 | Cache research to avoid repeat API calls |
+| Feature | Priority | Status | Description |
+|---------|----------|--------|-------------|
+| Web search integration | P0 | **Done** | Tavily API for web search |
+| Source scraping | P1 | **Done** | Tavily extracts content automatically |
+| Trusted source weighting | P1 | Pending | Prioritize known review sites |
+| Research caching | P2 | Pending | Cache research to avoid repeat API calls |
 
-**Cost Optimization:**
-- Use Serper ($50/10k searches) instead of Google Custom Search
-- Cache search results for 30 days
-- Batch research requests when adding multiple products
+**Implementation Notes:**
+- Using Tavily API instead of Serper (better content extraction)
+- Returns 6 search results with pre-extracted content
 
 #### 2.2 AI Rating Generation
 
 **Goal:** Generate rating suggestions with reasoning and confidence scores.
 
-| Feature | Priority | Description |
-|---------|----------|-------------|
-| Rating prompt engineering | P0 | Structured prompts for consistent output |
-| Multi-source synthesis | P0 | Combine research into coherent rating |
-| Confidence scoring | P1 | Flag low-confidence ratings for review |
-| Source citations | P1 | Link ratings to source evidence |
-| Human override UI | P0 | Easy approve/adjust/reject workflow |
+| Feature | Priority | Status | Description |
+|---------|----------|--------|-------------|
+| Rating prompt engineering | P0 | **Done** | Structured prompts for consistent output |
+| Multi-source synthesis | P0 | **Done** | Combine research into coherent rating |
+| Confidence scoring | P1 | **Done** | High/Medium/Low badges on ratings |
+| Source citations | P1 | **Done** | Sources displayed with links |
+| Human override UI | P0 | **Done** | Sliders pre-filled, user adjusts as needed |
 
 **Model Strategy (Cost Optimization):**
 
-| Task | Recommended Model | Fallback | Est. Cost |
-|------|-------------------|----------|-----------|
-| Research synthesis | Claude 3.5 Haiku | GPT-4o-mini | ~$0.001/product |
-| Rating generation | Claude 3.5 Haiku | GPT-4o-mini | ~$0.002/product |
-| Quality check (low confidence) | Claude 3.5 Sonnet | GPT-4o | ~$0.01/product |
+| Task | Model | Est. Cost |
+|------|-------|-----------|
+| Research + Rating | Claude 3.5 Haiku | ~$0.003/product |
 
-**Estimated cost per product:** $0.003 - $0.015
-**Monthly budget for 100 products:** $0.30 - $1.50
+**Estimated cost per product:** ~$0.01 (Tavily + Haiku)
 
 #### 2.3 Workflow Integration
 
-| Feature | Priority | Description |
-|---------|----------|-------------|
-| "Research & Rate" button | P0 | One-click to run full pipeline |
-| Progress indicator | P1 | Show research/rating progress |
-| Batch processing | P2 | Queue multiple products |
-| Research review screen | P1 | Review sources before rating |
+| Feature | Priority | Status | Description |
+|---------|----------|--------|-------------|
+| "Research & Rate" button | P0 | **Done** | One-click to run full pipeline |
+| Progress indicator | P1 | **Done** | Loading spinner during research |
+| Batch processing | P2 | Pending | Queue multiple products |
+| Research review screen | P1 | Pending | Review sources before rating |
 
 ### Phase 3: Social Media Content Generation (NEW)
 
@@ -207,27 +203,28 @@ Doing this manually is time-consuming and inconsistent. AI can automate research
 | Vercel | Hosting + Cron | Free tier |
 | Neon PostgreSQL | Database | Free tier (0.5 GB) |
 | Cloudinary | Images | Free tier (25 GB) |
-| Serper | Web search | ~$5 (1k searches) |
+| Tavily | Web search | Free tier (1k searches/month) |
 | Anthropic API | AI generation | ~$5-10 |
-| **Total** | | **~$10-15/month** |
+| **Total** | | **~$5-10/month** |
 
 ---
 
 ## Implementation Priorities
 
-### Immediate (Phase 2 Start)
+### Completed (Phase 2 Core)
 
-1. Serper API integration
-2. Basic research pipeline (search → extract → summarize)
-3. Haiku-based rating generation
-4. Human review UI
+1. ~~Serper API integration~~ → Tavily API integration ✓
+2. Basic research pipeline (search → extract → summarize) ✓
+3. Haiku-based rating generation ✓
+4. Human review UI ✓
+5. Confidence scoring ✓
+6. Source citations ✓
 
 ### Next (Phase 2 Complete)
 
-5. Confidence scoring
-6. Source citations
 7. Research caching
 8. Batch processing
+9. Trusted source weighting
 
 ### Then (Phase 3)
 
