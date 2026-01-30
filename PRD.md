@@ -9,7 +9,11 @@
 
 ### Vision
 
-A personal command center for managing multi-niche affiliate product databases with AI-assisted research and rating generation. The system automates the tedious work of product research, rating calculation, and content creation while maintaining quality through human oversight.
+A personal command center for managing multi-niche affiliate product databases with AI-assisted research and rating generation. Axiomatiq Ratings DB serves as the shared backend powering multiple focused public websites (TasteMongers, EdgeMongers, etc.), each targeting a specific niche with dedicated branding and domain.
+
+**Architecture:** One admin backend (Axiomatiq) → Multiple public frontends (separate Vercel deployments per niche)
+
+The system automates the tedious work of product research, rating calculation, and content creation while maintaining quality through human oversight.
 
 ### Problem Statement
 
@@ -129,6 +133,23 @@ Doing this manually is time-consuming and inconsistent. AI can automate research
 | Progress indicator | P1 | **Done** | Loading spinner during research |
 | Batch processing | P2 | Pending | Queue multiple products |
 | Research review screen | P1 | Pending | Review sources before rating |
+
+### Phase 2.5: Platform Improvements (NEW)
+
+**Goal:** Features needed to efficiently bootstrap new niches and operate pre-PAAPI.
+
+| Feature | Priority | Status | Description |
+|---------|----------|--------|-------------|
+| CSV import | P0 | Pending | Bulk product entry from spreadsheet |
+| Auto-generate origin | P0 | Pending | AI extracts country of origin from research |
+| Manual price/quantity | P0 | Pending | Fields for affiliate links pre-PAAPI |
+| Specific product names | P1 | Pending | Shift from "Aged Cheddar" to "Beecher's Flagship Reserve" |
+
+**CSV Import Format:**
+```
+name,type,origin,affiliate_url,price,quantity
+"Beecher's Flagship Reserve","Hard, Aged","USA","https://amzn.to/...",45.99,"1 lb"
+```
 
 ### Phase 3: Social Media Content Generation (NEW)
 
@@ -289,10 +310,58 @@ Not planned for now, but architecture should not preclude it.
 **Social Hashtags:**
 - #cheese #artisancheese #cheeseplatter #cheeselover #foodie
 
-#### Guitars (Planned)
+#### Kitchen Knives - EdgeMongers (Next)
 
-**Rating Rubrics:** TBD (playability, tone, build quality, value)
+**Domain:** edgemongers.com
+**Tagline:** "Sharp opinions on sharper knives"
+**Commission:** Amazon Home (8%) on $50-$400 items
 
-**Affiliate Network:** Sweetwater
+**Rating Rubrics:**
+- edge_retention (1-10) - How long blade stays sharp
+- hardness (1-10) - HRC rating relative to knife style
+- blade_geometry (1-10) - Thickness behind edge, grind type
+- balance_feel (1-10) - Weight distribution, comfort in hand
+- fit_finish (1-10) - Handle craftsmanship, blade polish
+- overall_rating (1-10) - Overall quality assessment
 
-**Trusted Sources:** TBD (guitarworld.com, premierguitar.com)
+**Product Types:** Gyuto, Santoku, Nakiri, Petty, Bread, Cleaver, Slicer, Specialty
+
+**Trusted Sources:** r/chefknives, KitchenKnifeForums, seriouseats.com
+
+**Social Hashtags:** #chefknife #kitchenknife #japaneseknife #knifeporn #cooking
+
+#### Guitar Pedals/Effects (Future)
+
+**Commission:** Amazon Musical Instruments (6%) on $50-$400 items
+
+**Rating Rubrics:** TBD (tone character, build quality, versatility, value)
+
+**Trusted Sources:** TBD (thegearpage.net, reddit.com/r/guitarpedals)
+
+**Notes:** High visual appeal for Pinterest ("pedalboard porn"), strong enthusiast community
+
+#### Camping/Backpacking Gear (Future)
+
+**Commission:** Amazon Outdoors (5.5%) on $100-$600 items
+
+**Rating Rubrics:** TBD (weight, durability, packability, value)
+
+**Trusted Sources:** TBD (r/ultralight, outdoorgearlab.com)
+
+**Notes:** Large category - may need sub-niches (tents, packs, sleep systems)
+
+---
+
+## Related Projects
+
+### CRM / Newsletter System (Separate Project)
+
+**Purpose:** Manage newsletter subscribers across niches for affiliate marketing beyond product ratings.
+
+**Features (TBD):**
+- Subscriber management with tagging (interests, niche, engagement)
+- Email campaign sending
+- Course/deal affiliate promotions
+- Integration with Axiomatiq product data
+
+**Status:** Not started. Will be built when newsletter strategy is validated.
