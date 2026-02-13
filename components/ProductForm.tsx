@@ -6,7 +6,7 @@ import { Product, RatingRubric, Niche, AffiliateNetwork } from "@/lib/db";
 import { RatingInput, ConfidenceLevel } from "./RatingInput";
 import { AsinLookup } from "./AsinLookup";
 import { ResearchPanel } from "./ResearchPanel";
-import { ImageUpload } from "./ImageUpload";
+import { ImageGallery } from "./ImageGallery";
 import { TypeComboBox } from "./TypeComboBox";
 
 interface ProductFormProps {
@@ -48,6 +48,8 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
     tasting_notes: product?.tasting_notes || "",
     pairing_suggestions: product?.pairing_suggestions || "",
     cloudinary_url: product?.cloudinary_url || "",
+    images: product?.images || [],
+    status: product?.status || "published",
     ratings: (product?.ratings || {}) as Record<string, number>,
   });
 
@@ -170,8 +172,9 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
   };
 
   const addListing = () => {
+    const amazonNetwork = networks.find(n => n.name.toLowerCase().includes("amazon"));
     setListings(prev => [...prev, {
-      network_id: networks[0]?.id ?? 0,
+      network_id: amazonNetwork?.id ?? networks[0]?.id ?? 0,
       external_id: "",
       affiliate_url: "",
       current_price: "",
@@ -267,10 +270,14 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
 
       {/* Image */}
       <div className="card">
-        <h2 className="text-lg font-semibold mb-4">Product Image</h2>
-        <ImageUpload
-          currentUrl={formData.cloudinary_url}
-          onUpload={(url) => setFormData(prev => ({ ...prev, cloudinary_url: url }))}
+        <h2 className="text-lg font-semibold mb-4">Product Images</h2>
+        <ImageGallery
+          images={formData.images}
+          onImagesChange={(images) => setFormData(prev => ({
+            ...prev,
+            images,
+            cloudinary_url: images[0]?.url || "",
+          }))}
           disabled={loading}
         />
       </div>
@@ -379,6 +386,11 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
                       onChange={(e) => updateListing(index, "affiliate_url", e.target.value)}
                       disabled={loading}
                     />
+                    {listing.affiliate_url && !listing.affiliate_url.includes("axiomatiq-20") && (
+                      <p className="text-xs text-yellow-600 dark:text-yellow-400 mt-1">
+                        Missing affiliate tag &quot;axiomatiq-20&quot;
+                      </p>
+                    )}
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>

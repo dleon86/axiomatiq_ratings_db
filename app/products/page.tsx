@@ -10,6 +10,7 @@ interface ProductWithNiche {
   name: string;
   type: string | null;
   origin: string | null;
+  status: string;
   niche_name: string;
   cloudinary_url: string | null;
   created_at: Date;
@@ -21,10 +22,22 @@ interface NicheOption {
   display_name: string | null;
 }
 
-async function getProducts(nicheId?: string): Promise<ProductWithNiche[]> {
+async function getProducts(nicheId?: string, status?: string): Promise<ProductWithNiche[]> {
+  const statusFilter = status === "draft" || status === "published" ? status : null;
+
+  if (nicheId && statusFilter) {
+    const result = await sql`
+      SELECT p.id, p.name, p.type, p.origin, p.status, n.name as niche_name, p.cloudinary_url, p.created_at
+      FROM products p
+      JOIN niches n ON p.niche_id = n.id
+      WHERE p.niche_id = ${parseInt(nicheId)} AND p.status = ${statusFilter}
+      ORDER BY p.name
+    `;
+    return result as ProductWithNiche[];
+  }
   if (nicheId) {
     const result = await sql`
-      SELECT p.id, p.name, p.type, p.origin, n.name as niche_name, p.cloudinary_url, p.created_at
+      SELECT p.id, p.name, p.type, p.origin, p.status, n.name as niche_name, p.cloudinary_url, p.created_at
       FROM products p
       JOIN niches n ON p.niche_id = n.id
       WHERE p.niche_id = ${parseInt(nicheId)}
@@ -32,8 +45,18 @@ async function getProducts(nicheId?: string): Promise<ProductWithNiche[]> {
     `;
     return result as ProductWithNiche[];
   }
+  if (statusFilter) {
+    const result = await sql`
+      SELECT p.id, p.name, p.type, p.origin, p.status, n.name as niche_name, p.cloudinary_url, p.created_at
+      FROM products p
+      JOIN niches n ON p.niche_id = n.id
+      WHERE p.status = ${statusFilter}
+      ORDER BY p.name
+    `;
+    return result as ProductWithNiche[];
+  }
   const result = await sql`
-    SELECT p.id, p.name, p.type, p.origin, n.name as niche_name, p.cloudinary_url, p.created_at
+    SELECT p.id, p.name, p.type, p.origin, p.status, n.name as niche_name, p.cloudinary_url, p.created_at
     FROM products p
     JOIN niches n ON p.niche_id = n.id
     ORDER BY p.name
@@ -49,7 +72,7 @@ async function getNiches(): Promise<NicheOption[]> {
 export default async function ProductsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ niche?: string }>;
+  searchParams: Promise<{ niche?: string; status?: string }>;
 }) {
   const session = await getServerSession(authOptions);
   if (!session) {
@@ -58,7 +81,7 @@ export default async function ProductsPage({
 
   const params = await searchParams;
   const [products, niches] = await Promise.all([
-    getProducts(params.niche),
+    getProducts(params.niche, params.status),
     getNiches(),
   ]);
 
@@ -66,9 +89,14 @@ export default async function ProductsPage({
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Products</h1>
-        <Link href="/products/new" className="btn btn-primary">
-          + Add Product
-        </Link>
+        <div className="flex gap-3">
+          <Link href="/products/discover" className="btn btn-secondary">
+            Discover
+          </Link>
+          <Link href="/products/new" className="btn btn-primary">
+            + Add Product
+          </Link>
+        </div>
       </div>
 
       {/* Niche Filter */}
@@ -96,6 +124,35 @@ export default async function ProductsPage({
             {niche.display_name || niche.name}
           </Link>
         ))}
+      </div>
+
+      {/* Status Filter */}
+      <div className="flex gap-2">
+        {[
+          { label: "All", value: undefined },
+          { label: "Published", value: "published" },
+          { label: "Drafts", value: "draft" },
+        ].map((tab) => {
+          const href = new URLSearchParams();
+          if (params.niche) href.set("niche", params.niche);
+          if (tab.value) href.set("status", tab.value);
+          const hrefStr = href.toString() ? `/products?${href.toString()}` : "/products";
+          const isActive = params.status === tab.value || (!params.status && !tab.value);
+
+          return (
+            <Link
+              key={tab.label}
+              href={hrefStr}
+              className={`px-3 py-1 rounded text-sm font-medium transition-colors ${
+                isActive
+                  ? "bg-gray-900 dark:bg-white text-white dark:text-gray-900"
+                  : "bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700"
+              }`}
+            >
+              {tab.label}
+            </Link>
+          );
+        })}
       </div>
 
       {/* Products List */}
@@ -160,6 +217,11 @@ export default async function ProductsPage({
                 <span className="px-2 py-0.5 bg-gray-100 dark:bg-gray-700 rounded text-xs">
                   {product.niche_name}
                 </span>
+                {product.status === "draft" && (
+                  <span className="ml-2 px-2 py-0.5 bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400 rounded text-xs">
+                    Draft
+                  </span>
+                )}
                 {product.type && (
                   <span className="ml-2">{product.type}</span>
                 )}

@@ -68,6 +68,8 @@ export async function PUT(
       tasting_notes,
       pairing_suggestions,
       cloudinary_url,
+      images,
+      status,
       listings,
     } = body;
 
@@ -83,6 +85,8 @@ export async function PUT(
         tasting_notes = ${tasting_notes || null},
         pairing_suggestions = ${pairing_suggestions || null},
         cloudinary_url = ${cloudinary_url || null},
+        images = ${JSON.stringify(images || [])},
+        status = ${status || 'published'},
         updated_at = NOW()
       WHERE id = ${productId}
     `;

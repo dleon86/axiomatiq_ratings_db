@@ -374,6 +374,125 @@ async function migrateTypeToArray() {
   console.log("Replaced type column with JSONB array");
 }
 
+async function addProductStatusColumn() {
+  console.log("\nAdding product status column...");
+
+  const columnCheck = await sql`
+    SELECT column_name FROM information_schema.columns
+    WHERE table_name = 'products' AND column_name = 'status'
+  `;
+
+  if (columnCheck.length > 0) {
+    console.log("Status column already exists, skipping");
+    return;
+  }
+
+  await sql`
+    ALTER TABLE products
+    ADD COLUMN status VARCHAR(20) DEFAULT 'published'
+  `;
+  console.log("Added status column to products table");
+
+  // Set all existing products to published
+  await sql`UPDATE products SET status = 'published' WHERE status IS NULL`;
+  console.log("Set all existing products to published");
+}
+
+async function addProductImagesColumn() {
+  console.log("\nAdding product images column...");
+
+  const columnCheck = await sql`
+    SELECT column_name FROM information_schema.columns
+    WHERE table_name = 'products' AND column_name = 'images'
+  `;
+
+  if (columnCheck.length > 0) {
+    console.log("Images column already exists, skipping");
+    return;
+  }
+
+  await sql`
+    ALTER TABLE products
+    ADD COLUMN images JSONB DEFAULT '[]'
+  `;
+  console.log("Added images column to products table");
+
+  // Migrate existing cloudinary_url values into images array
+  await sql`
+    UPDATE products
+    SET images = CASE
+      WHEN cloudinary_url IS NOT NULL AND cloudinary_url != ''
+      THEN jsonb_build_array(jsonb_build_object(
+        'url', cloudinary_url,
+        'publicId', '',
+        'sort_order', 0
+      ))
+      ELSE '[]'::jsonb
+    END
+    WHERE images = '[]'::jsonb OR images IS NULL
+  `;
+  console.log("Migrated existing cloudinary_url values into images array");
+}
+
+async function seedEdgeMongersNiche() {
+  console.log("\nSeeding EdgeMongers niche...");
+
+  const existing = await sql`SELECT id FROM niches WHERE slug = 'knives' LIMIT 1`;
+  if (existing.length > 0) {
+    console.log("Knives niche already exists, skipping");
+    return;
+  }
+
+  const nicheResult = await sql`
+    INSERT INTO niches (name, slug, display_name, description_prompt, description_field_label, pairing_prompt, pairing_field_label)
+    VALUES (
+      'knives',
+      'knives',
+      'Kitchen Knives',
+      '3-4 sentences covering: (1) blade construction, steel type, and heat treatment, (2) handle material and ergonomics, (3) cutting performance across different ingredients, (4) maintenance requirements and ease of sharpening. Write in an engaging style for cooking enthusiasts who appreciate craftsmanship.',
+      'Performance Notes',
+      '2-3 sentences covering: (1) ideal cutting tasks and ingredients this knife excels at, (2) complementary knives that round out a collection alongside this one, (3) recommended cutting boards and care accessories. Be specific with named products or categories.',
+      'Recommended Uses'
+    )
+    RETURNING id
+  `;
+  const knivesNicheId = nicheResult[0].id;
+  console.log("Created knives niche");
+
+  // Rating rubrics
+  const rubrics = [
+    { key: "edge_retention", name: "Edge Retention", desc: "How long the blade stays sharp under regular use" },
+    { key: "hardness", name: "Hardness", desc: "HRC rating relative to knife style and steel type" },
+    { key: "blade_geometry", name: "Blade Geometry", desc: "Thickness behind edge, grind type, and cutting feel" },
+    { key: "balance_feel", name: "Balance & Feel", desc: "Weight distribution, handle comfort, and ergonomics" },
+    { key: "fit_finish", name: "Fit & Finish", desc: "Handle craftsmanship, blade polish, and build quality" },
+    { key: "overall_rating", name: "Overall Rating", desc: "Overall quality assessment considering price point" },
+  ];
+
+  for (let i = 0; i < rubrics.length; i++) {
+    await sql`
+      INSERT INTO rating_rubrics (niche_id, metric_key, display_name, description, min_value, max_value, sort_order)
+      VALUES (${knivesNicheId}, ${rubrics[i].key}, ${rubrics[i].name}, ${rubrics[i].desc}, 1, 10, ${i})
+    `;
+  }
+  console.log("Created knife rating rubrics");
+
+  // Trusted sources
+  const sources = [
+    { domain: "reddit.com/r/chefknives", priority: 3 },
+    { domain: "kitchenknifeforums.com", priority: 3 },
+    { domain: "seriouseats.com", priority: 2 },
+    { domain: "sharpeningsupp.com", priority: 1 },
+  ];
+  for (const source of sources) {
+    await sql`
+      INSERT INTO trusted_sources (niche_id, domain, priority)
+      VALUES (${knivesNicheId}, ${source.domain}, ${source.priority})
+    `;
+  }
+  console.log("Created knife trusted sources");
+}
+
 async function main() {
   try {
     await createSchema();
@@ -381,6 +500,9 @@ async function main() {
     await migrateExistingData();
     await addNichePromptColumns();
     await migrateTypeToArray();
+    await addProductStatusColumn();
+    await addProductImagesColumn();
+    await seedEdgeMongersNiche();
     console.log("\n=== Migration completed successfully! ===");
     process.exit(0);
   } catch (error) {
