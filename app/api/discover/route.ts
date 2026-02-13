@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { searchAmazon } from "@/lib/tavily";
 
 export async function POST(request: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -88,7 +89,27 @@ Return ONLY valid JSON (no markdown, no explanation):
     // Strip markdown code fences if present
     const cleaned = content.replace(/^```(?:json)?\s*\n?/i, "").replace(/\n?```\s*$/i, "").trim();
     const parsed = JSON.parse(cleaned);
-    return NextResponse.json(parsed);
+
+    // Parallel Amazon URL lookups for each suggestion
+    const amazonResults = await Promise.allSettled(
+      parsed.suggestions.map((s: { name: string }) => searchAmazon(s.name))
+    );
+
+    const suggestions = parsed.suggestions.map(
+      (s: Record<string, unknown>, i: number) => {
+        const result = amazonResults[i];
+        const amazon =
+          result.status === "fulfilled"
+            ? result.value
+            : {
+                url: `https://www.amazon.com/s?k=${encodeURIComponent(String(s.name))}&tag=axiomatiq-20`,
+                direct: false,
+              };
+        return { ...s, amazonUrl: amazon.url, amazonUrlDirect: amazon.direct };
+      }
+    );
+
+    return NextResponse.json({ suggestions });
   } catch (error) {
     console.error("Discovery error:", error);
     return NextResponse.json(
