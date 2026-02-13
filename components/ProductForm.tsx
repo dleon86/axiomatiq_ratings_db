@@ -172,8 +172,9 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
   };
 
   const addListing = () => {
+    const amazonNetwork = networks.find(n => n.name.toLowerCase().includes("amazon"));
     setListings(prev => [...prev, {
-      network_id: networks[0]?.id ?? 0,
+      network_id: amazonNetwork?.id ?? networks[0]?.id ?? 0,
       external_id: "",
       affiliate_url: "",
       current_price: "",
@@ -385,6 +386,11 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
                       onChange={(e) => updateListing(index, "affiliate_url", e.target.value)}
                       disabled={loading}
                     />
+                    {listing.affiliate_url && !listing.affiliate_url.includes("axiomatiq-20") && (
+                      <p className="text-xs text-yellow-600 dark:text-yellow-400 mt-1">
+                        Missing affiliate tag &quot;axiomatiq-20&quot;
+                      </p>
+                    )}
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
