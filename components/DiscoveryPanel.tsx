@@ -10,6 +10,8 @@ interface Suggestion {
   steel_type: string;
   summary: string;
   selected: boolean;
+  amazonUrl?: string;
+  amazonUrlDirect?: boolean;
 }
 
 interface ResearchProgress {
@@ -169,6 +171,21 @@ export function DiscoveryPanel({ nicheId, onBatchComplete }: DiscoveryPanelProps
                     {suggestion.steel_type} &middot; {suggestion.approximate_price}
                   </div>
                   <p className="text-sm text-gray-600 dark:text-gray-300 mt-1">{suggestion.summary}</p>
+                  {suggestion.amazonUrl && (
+                    <a
+                      href={suggestion.amazonUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className={`inline-flex items-center gap-1 text-xs mt-2 ${
+                        suggestion.amazonUrlDirect
+                          ? "text-orange-600 dark:text-orange-400 hover:underline font-medium"
+                          : "text-gray-400 dark:text-gray-500 hover:underline italic"
+                      }`}
+                    >
+                      {suggestion.amazonUrlDirect ? "Amazon ↗" : "Search Amazon ↗"}
+                    </a>
+                  )}
                 </div>
               </label>
             ))}
