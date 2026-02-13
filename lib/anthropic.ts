@@ -58,6 +58,15 @@ export async function analyzeProductResearch(
   jsonSchema += `
 }`;
 
+  const typeExamples: Record<string, string> = {
+    cheese: "Soft, Semi-soft, Semi-hard, Hard, Blue, Fresh, Bloomy-rind, Washed-rind, Aged, Smoked",
+    knives: "Gyuto, Santoku, Nakiri, Petty, Bread, Cleaver, Slicer, Specialty",
+  };
+
+  const typeHint = typeExamples[niche]
+    ? `For ${niche}, common types include: ${typeExamples[niche]}.`
+    : `Identify appropriate product types for this ${niche} product.`;
+
   const prompt = `You are rating ${niche} products for an affiliate website. Given this research about "${productName}":
 
 <research>
@@ -72,7 +81,7 @@ Determine confidence based on source agreement:
 - "medium": 1-2 sources, or mixed opinions
 - "low": No direct sources, you are extrapolating
 
-Also identify the product type(s). For cheese, common types include: Soft, Semi-soft, Semi-hard, Hard, Blue, Fresh, Bloomy-rind, Washed-rind, Aged, Smoked, etc. Return 1-3 types that best describe this product.
+Also identify the product type(s). ${typeHint} Return 1-3 types that best describe this product.
 
 Return ONLY valid JSON (no markdown, no explanation):
 ${jsonSchema}`;
