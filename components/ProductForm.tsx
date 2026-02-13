@@ -48,6 +48,8 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
     tasting_notes: product?.tasting_notes || "",
     pairing_suggestions: product?.pairing_suggestions || "",
     cloudinary_url: product?.cloudinary_url || "",
+    images: product?.images || [],
+    status: product?.status || "published",
     ratings: (product?.ratings || {}) as Record<string, number>,
   });
 
