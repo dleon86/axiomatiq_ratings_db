@@ -85,7 +85,9 @@ Return ONLY valid JSON (no markdown, no explanation):
       throw new Error("No content in Anthropic response");
     }
 
-    const parsed = JSON.parse(content);
+    // Strip markdown code fences if present
+    const cleaned = content.replace(/^```(?:json)?\s*\n?/i, "").replace(/\n?```\s*$/i, "").trim();
+    const parsed = JSON.parse(cleaned);
     return NextResponse.json(parsed);
   } catch (error) {
     console.error("Discovery error:", error);
