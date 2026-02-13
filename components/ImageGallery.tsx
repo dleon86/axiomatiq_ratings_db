@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef, useCallback } from "react";
 import Image from "next/image";
 
 export interface ProductImage {
@@ -17,14 +17,79 @@ interface ImageGalleryProps {
 
 export function ImageGallery({ images, onImagesChange, disabled }: ImageGalleryProps) {
   const [urlInput, setUrlInput] = useState("");
-  const [fetching, setFetching] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const uploadFiles = useCallback(async (files: File[]) => {
+    if (files.length === 0) return;
+    setUploading(true);
+    setError(null);
+
+    try {
+      for (const file of files) {
+        const formData = new FormData();
+        formData.append("file", file);
+
+        const response = await fetch("/api/cloudinary/upload", {
+          method: "POST",
+          body: formData,
+        });
+
+        if (!response.ok) {
+          const data = await response.json();
+          throw new Error(data.error || "Failed to upload image");
+        }
+
+        const result = await response.json();
+        const newImage: ProductImage = {
+          url: result.url,
+          publicId: result.publicId || "",
+          sort_order: images.length,
+        };
+        // Update images incrementally so each new image appends
+        onImagesChange([...images, newImage]);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      setUploading(false);
+    }
+  }, [images, onImagesChange]);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    uploadFiles(files);
+    // Reset input so the same file can be re-selected
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const handleDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragOver(false);
+    const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith("image/"));
+    uploadFiles(files);
+  }, [uploadFiles]);
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragOver(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragOver(false);
+  };
 
   const handleFetchUrls = async () => {
     const urls = urlInput.split("\n").map(u => u.trim()).filter(Boolean);
     if (urls.length === 0) return;
 
-    setFetching(true);
+    setUploading(true);
     setError(null);
 
     try {
@@ -53,7 +118,7 @@ export function ImageGallery({ images, onImagesChange, disabled }: ImageGalleryP
     } catch (err) {
       setError(err instanceof Error ? err.message : "Fetch failed");
     } finally {
-      setFetching(false);
+      setUploading(false);
     }
   };
 
@@ -109,31 +174,70 @@ export function ImageGallery({ images, onImagesChange, disabled }: ImageGalleryP
         </div>
       )}
 
-      {/* URL paste input */}
-      <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-          Paste Image URLs (one per line)
-        </label>
-        <textarea
-          value={urlInput}
-          onChange={(e) => setUrlInput(e.target.value)}
-          rows={3}
-          placeholder={"https://example.com/image1.jpg\nhttps://example.com/image2.jpg"}
-          disabled={disabled || fetching}
-          className="w-full"
+      {/* File upload drop zone */}
+      <div
+        onDrop={handleDrop}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        className={`border-2 border-dashed rounded-lg p-6 text-center transition-colors ${
+          dragOver
+            ? "border-blue-400 bg-blue-50 dark:bg-blue-900/20"
+            : "border-gray-300 dark:border-gray-600"
+        }`}
+      >
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          onChange={handleFileChange}
+          disabled={disabled || uploading}
+          className="hidden"
         />
-        <div className="flex items-center gap-3 mt-2">
-          <button
-            type="button"
-            onClick={handleFetchUrls}
-            disabled={disabled || fetching || !urlInput.trim()}
-            className="btn btn-secondary text-sm"
-          >
-            {fetching ? "Fetching..." : "Fetch & Upload"}
-          </button>
-          {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
-        </div>
+        <p className="text-sm text-gray-500 dark:text-gray-400 mb-2">
+          Drag & drop images here, or
+        </p>
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={disabled || uploading}
+          className="btn btn-secondary text-sm"
+        >
+          {uploading ? "Uploading..." : "Choose Files"}
+        </button>
+        <p className="mt-2 text-xs text-gray-400 dark:text-gray-500">
+          PNG, JPG, WEBP up to 10MB
+        </p>
       </div>
+
+      {/* URL paste input */}
+      <details className="group">
+        <summary className="text-sm font-medium text-gray-600 dark:text-gray-400 cursor-pointer hover:text-gray-900 dark:hover:text-gray-200">
+          Or paste image URLs
+        </summary>
+        <div className="mt-2">
+          <textarea
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            rows={3}
+            placeholder={"https://example.com/image1.jpg\nhttps://example.com/image2.jpg"}
+            disabled={disabled || uploading}
+            className="w-full"
+          />
+          <div className="flex items-center gap-3 mt-2">
+            <button
+              type="button"
+              onClick={handleFetchUrls}
+              disabled={disabled || uploading || !urlInput.trim()}
+              className="btn btn-secondary text-sm"
+            >
+              {uploading ? "Fetching..." : "Fetch & Upload"}
+            </button>
+          </div>
+        </div>
+      </details>
+
+      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
     </div>
   );
 }
