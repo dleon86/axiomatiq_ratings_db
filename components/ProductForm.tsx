@@ -386,9 +386,9 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
                       onChange={(e) => updateListing(index, "affiliate_url", e.target.value)}
                       disabled={loading}
                     />
-                    {listing.affiliate_url && !listing.affiliate_url.includes("axiomatiq-20") && (
+                    {listing.affiliate_url && !listing.affiliate_url.includes("axiomatiq-20") && !listing.affiliate_url.includes("amzn.to/") && (
                       <p className="text-xs text-yellow-600 dark:text-yellow-400 mt-1">
-                        Missing affiliate tag &quot;axiomatiq-20&quot;
+                        Missing affiliate tag &quot;axiomatiq-20&quot; (not needed for amzn.to short links)
                       </p>
                     )}
                   </div>
