@@ -6,7 +6,7 @@ import { Product, RatingRubric, Niche, AffiliateNetwork } from "@/lib/db";
 import { RatingInput, ConfidenceLevel } from "./RatingInput";
 import { AsinLookup } from "./AsinLookup";
 import { ResearchPanel } from "./ResearchPanel";
-import { ImageUpload } from "./ImageUpload";
+import { ImageGallery } from "./ImageGallery";
 import { TypeComboBox } from "./TypeComboBox";
 
 interface ProductFormProps {
@@ -269,10 +269,14 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
 
       {/* Image */}
       <div className="card">
-        <h2 className="text-lg font-semibold mb-4">Product Image</h2>
-        <ImageUpload
-          currentUrl={formData.cloudinary_url}
-          onUpload={(url) => setFormData(prev => ({ ...prev, cloudinary_url: url }))}
+        <h2 className="text-lg font-semibold mb-4">Product Images</h2>
+        <ImageGallery
+          images={formData.images}
+          onImagesChange={(images) => setFormData(prev => ({
+            ...prev,
+            images,
+            cloudinary_url: images[0]?.url || "",
+          }))}
           disabled={loading}
         />
       </div>
