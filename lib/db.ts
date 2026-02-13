@@ -39,6 +39,12 @@ export interface TrustedSource {
   priority: number;
 }
 
+export interface ProductImage {
+  url: string;
+  publicId: string;
+  sort_order: number;
+}
+
 export interface Product {
   id: number;
   niche_id: number;
@@ -50,6 +56,8 @@ export interface Product {
   tasting_notes: string | null;
   pairing_suggestions: string | null;
   cloudinary_url: string | null;
+  images: ProductImage[];
+  status: "draft" | "published";
   created_at: Date;
   updated_at: Date;
 }

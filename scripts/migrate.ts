@@ -374,6 +374,66 @@ async function migrateTypeToArray() {
   console.log("Replaced type column with JSONB array");
 }
 
+async function addProductStatusColumn() {
+  console.log("\nAdding product status column...");
+
+  const columnCheck = await sql`
+    SELECT column_name FROM information_schema.columns
+    WHERE table_name = 'products' AND column_name = 'status'
+  `;
+
+  if (columnCheck.length > 0) {
+    console.log("Status column already exists, skipping");
+    return;
+  }
+
+  await sql`
+    ALTER TABLE products
+    ADD COLUMN status VARCHAR(20) DEFAULT 'published'
+  `;
+  console.log("Added status column to products table");
+
+  // Set all existing products to published
+  await sql`UPDATE products SET status = 'published' WHERE status IS NULL`;
+  console.log("Set all existing products to published");
+}
+
+async function addProductImagesColumn() {
+  console.log("\nAdding product images column...");
+
+  const columnCheck = await sql`
+    SELECT column_name FROM information_schema.columns
+    WHERE table_name = 'products' AND column_name = 'images'
+  `;
+
+  if (columnCheck.length > 0) {
+    console.log("Images column already exists, skipping");
+    return;
+  }
+
+  await sql`
+    ALTER TABLE products
+    ADD COLUMN images JSONB DEFAULT '[]'
+  `;
+  console.log("Added images column to products table");
+
+  // Migrate existing cloudinary_url values into images array
+  await sql`
+    UPDATE products
+    SET images = CASE
+      WHEN cloudinary_url IS NOT NULL AND cloudinary_url != ''
+      THEN jsonb_build_array(jsonb_build_object(
+        'url', cloudinary_url,
+        'publicId', '',
+        'sort_order', 0
+      ))
+      ELSE '[]'::jsonb
+    END
+    WHERE images = '[]'::jsonb OR images IS NULL
+  `;
+  console.log("Migrated existing cloudinary_url values into images array");
+}
+
 async function main() {
   try {
     await createSchema();
@@ -381,6 +441,8 @@ async function main() {
     await migrateExistingData();
     await addNichePromptColumns();
     await migrateTypeToArray();
+    await addProductStatusColumn();
+    await addProductImagesColumn();
     console.log("\n=== Migration completed successfully! ===");
     process.exit(0);
   } catch (error) {
