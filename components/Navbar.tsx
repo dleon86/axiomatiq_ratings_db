@@ -9,6 +9,7 @@ const navItems = [
   { href: "/products", label: "Products" },
   { href: "/niches", label: "Niches" },
   { href: "/blog", label: "Blog" },
+  { href: "/cheese-audit", label: "Cheese Audit" },
 ];
 
 export function Navbar() {
