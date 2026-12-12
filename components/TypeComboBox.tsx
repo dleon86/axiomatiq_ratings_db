@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { canonicalTypeKey, formatCanonicalType } from "@/lib/types";
 
 interface TypeComboBoxProps {
   selectedTypes: string[];
@@ -53,19 +54,19 @@ export function TypeComboBox({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  const normalizedInput = canonicalTypeKey(inputValue);
   const filteredTypes = availableTypes.filter(
     (type) =>
-      !selectedTypes.some((t) => t.toLowerCase() === type.toLowerCase()) &&
-      type.toLowerCase().includes(inputValue.toLowerCase())
+      !selectedTypes.some((t) => canonicalTypeKey(t) === canonicalTypeKey(type)) &&
+      canonicalTypeKey(type).includes(normalizedInput)
   );
 
   const addType = (type: string) => {
-    const trimmed = type.trim();
-    if (
-      trimmed &&
-      !selectedTypes.some((t) => t.toLowerCase() === trimmed.toLowerCase())
-    ) {
-      onTypesChange([...selectedTypes, trimmed]);
+    const formatted = formatCanonicalType(type);
+    const key = canonicalTypeKey(formatted);
+    if (formatted && !selectedTypes.some((t) => canonicalTypeKey(t) === key)) {
+      const existingMatch = availableTypes.find((t) => canonicalTypeKey(t) === key);
+      onTypesChange([...selectedTypes, existingMatch || formatted]);
     }
     setInputValue("");
     setIsOpen(false);

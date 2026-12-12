@@ -2,11 +2,15 @@
 
 import { useState } from "react";
 import { ConfidenceLevel } from "./RatingInput";
+import { isSafeHttpUrl } from "@/lib/amazon";
 
-interface ResearchResult {
+export interface ResearchPanelResult {
   ratings: Record<string, { score: number; confidence: ConfidenceLevel }>;
   summary: string;
+  consensus?: string[];
+  differing_views?: string[];
   types?: string[];
+  origin?: string;
   tasting_notes: string;
   pairing_suggestions: string;
   sources: { url: string; title: string }[];
@@ -15,7 +19,7 @@ interface ResearchResult {
 interface ResearchPanelProps {
   productName: string;
   nicheId: number;
-  onResearchComplete: (result: ResearchResult) => void;
+  onResearchComplete: (result: ResearchPanelResult) => void;
   disabled?: boolean;
 }
 
@@ -27,7 +31,7 @@ export function ResearchPanel({
 }: ResearchPanelProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<ResearchResult | null>(null);
+  const [result, setResult] = useState<ResearchPanelResult | null>(null);
 
   const runResearch = async () => {
     if (!productName.trim()) {
@@ -42,23 +46,24 @@ export function ResearchPanel({
       const response = await fetch("/api/research", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ productName, nicheId }),
+        body: JSON.stringify({ productName: productName.trim(), nicheId }),
       });
 
+      const data = await response.json();
       if (!response.ok) {
-        const data = await response.json();
         throw new Error(data.error || "Research failed");
       }
 
-      const data = await response.json();
-      setResult(data);
-      onResearchComplete(data);
+      setResult(data as ResearchPanelResult);
+      onResearchComplete(data as ResearchPanelResult);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unknown error");
     } finally {
       setLoading(false);
     }
   };
+
+  const safeSources = (result?.sources || []).filter((s) => isSafeHttpUrl(s.url));
 
   return (
     <div className="space-y-4">
@@ -77,14 +82,7 @@ export function ResearchPanel({
                 fill="none"
                 viewBox="0 0 24 24"
               >
-                <circle
-                  className="opacity-25"
-                  cx="12"
-                  cy="12"
-                  r="10"
-                  stroke="currentColor"
-                  strokeWidth="4"
-                />
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                 <path
                   className="opacity-75"
                   fill="currentColor"
@@ -95,12 +93,7 @@ export function ResearchPanel({
             </>
           ) : (
             <>
-              <svg
-                className="h-4 w-4"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
+              <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -108,7 +101,7 @@ export function ResearchPanel({
                   d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
                 />
               </svg>
-              Research & Rate
+              Research &amp; Rate
             </>
           )}
         </button>
@@ -136,21 +129,28 @@ export function ResearchPanel({
             </svg>
             <span className="font-medium">AI Research Complete</span>
           </div>
-          <p className="text-sm text-gray-700 dark:text-gray-300">{result.summary}</p>
-          {result.sources.length > 0 && (
+          {result.summary && (
+            <p className="text-sm text-gray-700 dark:text-gray-300">{result.summary}</p>
+          )}
+          {result.consensus && result.consensus.length > 0 && (
+            <div className="text-xs text-gray-600 dark:text-gray-300">
+              <span className="font-semibold">Consensus:</span> {result.consensus.join(" · ")}
+            </div>
+          )}
+          {safeSources.length > 0 && (
             <div className="text-xs text-gray-500 dark:text-gray-400">
               <span className="font-medium">Sources:</span>{" "}
-              {result.sources.map((s, i) => (
-                <span key={i}>
+              {safeSources.map((s, i) => (
+                <span key={`${s.url}-${i}`}>
                   <a
                     href={s.url}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-blue-600 dark:text-blue-400 hover:underline"
                   >
-                    {s.title}
+                    {s.title || s.url}
                   </a>
-                  {i < result.sources.length - 1 && ", "}
+                  {i < safeSources.length - 1 && ", "}
                 </span>
               ))}
             </div>

@@ -19,7 +19,9 @@ async function backfill() {
     RETURNING p.name, p.cloudinary_url
   `;
   console.log(`Backfilled ${imageResult.length} product images`);
-  imageResult.forEach((r: { name: string; cloudinary_url: string }) => console.log(`  ${r.name} → ${r.cloudinary_url}`));
+  (imageResult as Array<{ name: string; cloudinary_url: string }>).forEach((r) =>
+    console.log(`  ${r.name} → ${r.cloudinary_url}`)
+  );
 
   // 2. Backfill affiliate links
   const amazonNetwork = await sql`SELECT id FROM affiliate_networks WHERE name = 'Amazon US' LIMIT 1`;

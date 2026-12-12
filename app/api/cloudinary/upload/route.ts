@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { uploadImage } from "@/lib/cloudinary";
+import { deleteImage, uploadImage } from "@/lib/cloudinary";
 
 export async function POST(request: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -12,12 +12,16 @@ export async function POST(request: NextRequest) {
   try {
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
+    const rawFolder = formData.get("folder");
+    const folder =
+      typeof rawFolder === "string" && /^[a-z0-9/_-]+$/i.test(rawFolder)
+        ? rawFolder
+        : "axiomatiq-products";
 
     if (!file) {
       return NextResponse.json({ error: "No file provided" }, { status: 400 });
     }
 
-    // Validate file type
     const validTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
     if (!validTypes.includes(file.type)) {
       return NextResponse.json(
@@ -26,7 +30,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Validate file size (10MB max)
     const maxSize = 10 * 1024 * 1024;
     if (file.size > maxSize) {
       return NextResponse.json(
@@ -35,7 +38,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const result = await uploadImage(file);
+    const result = await uploadImage(file, { folder });
 
     return NextResponse.json({
       url: result.url,
@@ -45,7 +48,27 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     console.error("Upload error:", error);
-    const message = error instanceof Error ? error.message : "Failed to upload image";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: "Failed to upload image" }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  const session = await getServerSession(authOptions);
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const body = await request.json();
+    const publicId = typeof body.publicId === "string" ? body.publicId.trim() : "";
+    if (!publicId || !/^[a-z0-9/_-]+$/i.test(publicId)) {
+      return NextResponse.json({ error: "Valid publicId is required" }, { status: 400 });
+    }
+
+    const deleted = await deleteImage(publicId);
+    return NextResponse.json({ success: deleted });
+  } catch (error) {
+    console.error("Delete image error:", error);
+    return NextResponse.json({ error: "Failed to delete image" }, { status: 500 });
   }
 }

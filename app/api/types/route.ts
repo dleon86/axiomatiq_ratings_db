@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { normalizeProductTypes } from "@/lib/types";
 
 export async function GET(request: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -10,23 +11,28 @@ export async function GET(request: NextRequest) {
   }
 
   const { searchParams } = new URL(request.url);
-  const nicheId = searchParams.get("nicheId");
+  const nicheIdParam = searchParams.get("nicheId");
+  const nicheId = Number(nicheIdParam);
 
-  if (!nicheId) {
-    return NextResponse.json({ error: "nicheId is required" }, { status: 400 });
+  if (!nicheIdParam || !Number.isInteger(nicheId) || nicheId <= 0) {
+    return NextResponse.json({ error: "Valid nicheId is required" }, { status: 400 });
   }
 
   try {
-    const types = await sql`
+    const types = (await sql`
       SELECT DISTINCT jsonb_array_elements_text(type) as type_name
       FROM products
-      WHERE niche_id = ${parseInt(nicheId)}
+      WHERE niche_id = ${nicheId}
         AND type IS NOT NULL
+        AND jsonb_typeof(type) = 'array'
         AND jsonb_array_length(type) > 0
       ORDER BY type_name
-    `;
+    `) as Array<{ type_name: string }>;
 
-    return NextResponse.json(types.map((t: { type_name: string }) => t.type_name));
+    const canonical = normalizeProductTypes(types.map((t) => t.type_name)).sort((a, b) =>
+      a.localeCompare(b)
+    );
+    return NextResponse.json(canonical);
   } catch (error) {
     console.error("Error fetching types:", error);
     return NextResponse.json({ error: "Failed to fetch types" }, { status: 500 });

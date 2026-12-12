@@ -2,30 +2,34 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { Product, RatingRubric, Niche, AffiliateNetwork } from "@/lib/db";
+import { Product, RatingRubric, Niche, AffiliateNetwork, ResearchData } from "@/lib/db";
+import { getPartnerTag, slugify } from "@/lib/amazon";
 import { RatingInput, ConfidenceLevel } from "./RatingInput";
 import { AsinLookup } from "./AsinLookup";
-import { ResearchPanel } from "./ResearchPanel";
-import { ImageGallery } from "./ImageGallery";
+import { ResearchPanel, ResearchPanelResult } from "./ResearchPanel";
+import { ImageGallery, ProductImage } from "./ImageGallery";
 import { TypeComboBox } from "./TypeComboBox";
 
 interface ProductFormProps {
-  product?: Product & { listings?: Array<{
-    id: number;
-    network_id: number;
-    network_name: string;
-    external_id: string | null;
-    affiliate_url: string | null;
-    current_price: number | null;
-    weight: string | null;
-    unit: string | null;
-  }> };
+  product?: Product & {
+    listings?: Array<{
+      id: number;
+      network_id: number;
+      network_name: string;
+      external_id: string | null;
+      affiliate_url: string | null;
+      current_price: number | null;
+      weight: string | null;
+      unit: string | null;
+    }>;
+  };
   niches: Niche[];
   networks: AffiliateNetwork[];
   initialNicheId?: number;
 }
 
 interface ListingFormData {
+  id?: number;
   network_id: number;
   external_id: string;
   affiliate_url: string;
@@ -34,9 +38,20 @@ interface ListingFormData {
   unit: string;
 }
 
+function getInitialImages(product?: Product): ProductImage[] {
+  if (Array.isArray(product?.images) && product.images.length > 0) {
+    return product.images;
+  }
+  if (product?.cloudinary_url) {
+    return [{ url: product.cloudinary_url, publicId: "", sort_order: 0 }];
+  }
+  return [];
+}
+
 export function ProductForm({ product, niches, networks, initialNicheId }: ProductFormProps) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rubrics, setRubrics] = useState<RatingRubric[]>([]);
 
@@ -48,17 +63,19 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
     tasting_notes: product?.tasting_notes || "",
     pairing_suggestions: product?.pairing_suggestions || "",
     cloudinary_url: product?.cloudinary_url || "",
-    images: product?.images || [],
-    status: product?.status || "published",
+    images: getInitialImages(product),
+    status: (product?.status || "draft") as "draft" | "published",
     ratings: (product?.ratings || {}) as Record<string, number>,
+    research_data: (product?.research_data || null) as ResearchData | null,
   });
 
   const [listings, setListings] = useState<ListingFormData[]>(
-    product?.listings?.map(l => ({
+    product?.listings?.map((l) => ({
+      id: l.id,
       network_id: l.network_id,
       external_id: l.external_id || "",
       affiliate_url: l.affiliate_url || "",
-      current_price: l.current_price?.toString() || "",
+      current_price: l.current_price != null ? String(l.current_price) : "",
       weight: l.weight || "",
       unit: l.unit || "",
     })) || []
@@ -66,83 +83,87 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
 
   const [ratingConfidence, setRatingConfidence] = useState<Record<string, ConfidenceLevel>>({});
 
-  // Fetch rubrics when niche changes
+  const selectedNiche = niches.find((n) => n.id === formData.niche_id);
+  const descriptionLabel = selectedNiche?.description_field_label || "Tasting Notes";
+  const pairingLabel = selectedNiche?.pairing_field_label || "Pairing Suggestions";
+  const partnerTag = getPartnerTag();
+
   useEffect(() => {
     if (formData.niche_id) {
       fetch(`/api/niches/${formData.niche_id}/rubrics`)
-        .then(res => res.json())
-        .then(data => setRubrics(data))
+        .then((res) => (res.ok ? res.json() : []))
+        .then((data) => setRubrics(Array.isArray(data) ? data : []))
         .catch(console.error);
     }
   }, [formData.niche_id]);
 
-  const handleProductFound = (productInfo: {
-    asin: string;
-    title: string;
-    price: number | null;
-    imageUrl: string | null;
-    detailPageUrl: string;
-    weight: string | null;
-    unit: string | null;
-  }) => {
-    setFormData(prev => ({
-      ...prev,
-      name: prev.name || productInfo.title,
-      cloudinary_url: prev.cloudinary_url || productInfo.imageUrl || "",
-    }));
+  const handleAmazonLinkBuilt = (info: { asin: string; affiliateUrl: string }) => {
+    const amazonNetwork = networks.find((n) => n.name.toLowerCase().includes("amazon"));
+    const targetNetworkId = amazonNetwork?.id ?? networks[0]?.id ?? 0;
 
-    // Add or update Amazon listing
-    const amazonNetwork = networks.find(n => n.name.toLowerCase().includes("amazon"));
-    if (amazonNetwork) {
-      const existingIndex = listings.findIndex(l => l.network_id === amazonNetwork.id);
-      const newListing: ListingFormData = {
-        network_id: amazonNetwork.id,
-        external_id: productInfo.asin,
-        affiliate_url: productInfo.detailPageUrl,
-        current_price: productInfo.price?.toString() || "",
-        weight: productInfo.weight || "",
-        unit: productInfo.unit || "",
-      };
-
-      if (existingIndex >= 0) {
-        const updated = [...listings];
-        updated[existingIndex] = newListing;
-        setListings(updated);
-      } else {
-        setListings(prev => [...prev, newListing]);
+    setListings((prev) => {
+      const existingIdx = prev.findIndex((l) => l.network_id === targetNetworkId);
+      if (existingIdx >= 0) {
+        const updated = [...prev];
+        updated[existingIdx] = {
+          ...updated[existingIdx],
+          external_id: info.asin,
+          affiliate_url: info.affiliateUrl,
+        };
+        return updated;
       }
-    }
+      return [
+        ...prev,
+        {
+          network_id: targetNetworkId,
+          external_id: info.asin,
+          affiliate_url: info.affiliateUrl,
+          current_price: "",
+          weight: "",
+          unit: "",
+        },
+      ];
+    });
   };
 
-  const handleResearchComplete = (result: {
-    ratings: Record<string, { score: number; confidence: ConfidenceLevel }>;
-    types?: string[];
-    tasting_notes: string;
-    pairing_suggestions: string;
-  }) => {
-    // Extract scores and confidence separately
+  const handleResearchComplete = (result: ResearchPanelResult) => {
     const scores: Record<string, number> = {};
     const confidence: Record<string, ConfidenceLevel> = {};
 
-    for (const [key, value] of Object.entries(result.ratings)) {
+    for (const [key, value] of Object.entries(result.ratings || {})) {
       scores[key] = value.score;
       confidence[key] = value.confidence;
     }
 
-    setFormData(prev => ({
+    setFormData((prev) => ({
       ...prev,
       ratings: { ...prev.ratings, ...scores },
-      type: result.types || prev.type,
-      tasting_notes: prev.tasting_notes || result.tasting_notes,
-      pairing_suggestions: prev.pairing_suggestions || result.pairing_suggestions,
+      type: result.types && result.types.length > 0 ? result.types : prev.type,
+      origin: prev.origin || result.origin || "",
+      tasting_notes: prev.tasting_notes || result.tasting_notes || "",
+      pairing_suggestions: prev.pairing_suggestions || result.pairing_suggestions || "",
+      research_data: {
+        summary: result.summary || "",
+        consensus: result.consensus || [],
+        differing_views: result.differing_views || [],
+        sources: result.sources || [],
+        ratings: result.ratings || {},
+        generated_at: new Date().toISOString(),
+      },
     }));
     setRatingConfidence(confidence);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitProduct = async (overrideStatus?: "draft" | "published") => {
+    if (!formData.name.trim()) {
+      setError("Product name is required");
+      return;
+    }
+
     setLoading(true);
     setError(null);
+
+    const finalStatus = overrideStatus ?? formData.status;
 
     try {
       const url = product ? `/api/products/${product.id}` : "/api/products";
@@ -153,12 +174,14 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...formData,
-          listings: listings.filter(l => l.external_id || l.affiliate_url),
+          status: finalStatus,
+          cloudinary_url: formData.images[0]?.url || formData.cloudinary_url || "",
+          listings: listings.filter((l) => l.external_id.trim() || l.affiliate_url.trim()),
         }),
       });
 
       if (!response.ok) {
-        const data = await response.json();
+        const data = await response.json().catch(() => ({}));
         throw new Error(data.error || "Failed to save product");
       }
 
@@ -171,32 +194,78 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
     }
   };
 
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitProduct();
+  };
+
+  const handleDelete = async () => {
+    if (!product) return;
+    if (!confirm(`Delete "${product.name}"? This will remove the product and all its affiliate listings permanently.`)) {
+      return;
+    }
+
+    setDeleting(true);
+    setError(null);
+    try {
+      const response = await fetch(`/api/products/${product.id}`, { method: "DELETE" });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || "Failed to delete product");
+      }
+      router.push("/products");
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete product");
+      setDeleting(false);
+    }
+  };
+
   const addListing = () => {
-    const amazonNetwork = networks.find(n => n.name.toLowerCase().includes("amazon"));
-    setListings(prev => [...prev, {
-      network_id: amazonNetwork?.id ?? networks[0]?.id ?? 0,
-      external_id: "",
-      affiliate_url: "",
-      current_price: "",
-      weight: "",
-      unit: "",
-    }]);
+    const amazonNetwork = networks.find((n) => n.name.toLowerCase().includes("amazon"));
+    setListings((prev) => [
+      ...prev,
+      {
+        network_id: amazonNetwork?.id ?? networks[0]?.id ?? 0,
+        external_id: "",
+        affiliate_url: "",
+        current_price: "",
+        weight: "",
+        unit: "",
+      },
+    ]);
   };
 
   const removeListing = (index: number) => {
-    setListings(prev => prev.filter((_, i) => i !== index));
+    setListings((prev) => prev.filter((_, i) => i !== index));
   };
 
   const updateListing = (index: number, field: keyof ListingFormData, value: string | number) => {
-    setListings(prev => {
+    setListings((prev) => {
       const updated = [...prev];
       updated[index] = { ...updated[index], [field]: value };
       return updated;
     });
   };
 
+  const isAmazonNetwork = (networkId: number) => {
+    const net = networks.find((n) => n.id === networkId);
+    return net ? net.name.toLowerCase().includes("amazon") : false;
+  };
+
   return (
     <form onSubmit={handleSubmit} className="space-y-8">
+      {product && formData.status === "draft" && (
+        <div className="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg p-3 flex items-center gap-2">
+          <span className="inline-block px-2 py-0.5 text-xs font-semibold bg-yellow-100 dark:bg-yellow-800 text-yellow-700 dark:text-yellow-300 rounded">
+            Draft
+          </span>
+          <span className="text-sm text-yellow-700 dark:text-yellow-300">
+            This product is hidden from the public site. Click <strong>Publish</strong> below when ready.
+          </span>
+        </div>
+      )}
+
       {error && (
         <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4">
           <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
@@ -211,11 +280,13 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
             <label>Niche</label>
             <select
               value={formData.niche_id}
-              onChange={(e) => setFormData(prev => ({ ...prev, niche_id: parseInt(e.target.value) }))}
-              disabled={loading}
+              onChange={(e) => setFormData((prev) => ({ ...prev, niche_id: parseInt(e.target.value, 10) }))}
+              disabled={loading || deleting}
             >
-              {niches.map(niche => (
-                <option key={niche.id} value={niche.id}>{niche.display_name || niche.name}</option>
+              {niches.map((niche) => (
+                <option key={niche.id} value={niche.id}>
+                  {niche.display_name || niche.name}
+                </option>
               ))}
             </select>
           </div>
@@ -224,18 +295,18 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
             <input
               type="text"
               value={formData.name}
-              onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
+              onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
               required
-              disabled={loading}
+              disabled={loading || deleting}
             />
           </div>
           <div>
             <label>Type</label>
             <TypeComboBox
               selectedTypes={formData.type}
-              onTypesChange={(types) => setFormData(prev => ({ ...prev, type: types }))}
+              onTypesChange={(types) => setFormData((prev) => ({ ...prev, type: types }))}
               nicheId={formData.niche_id}
-              disabled={loading}
+              disabled={loading || deleting}
             />
           </div>
           <div>
@@ -243,9 +314,9 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
             <input
               type="text"
               value={formData.origin}
-              onChange={(e) => setFormData(prev => ({ ...prev, origin: e.target.value }))}
-              placeholder="e.g., France, USA, Germany"
-              disabled={loading}
+              onChange={(e) => setFormData((prev) => ({ ...prev, origin: e.target.value }))}
+              placeholder="e.g., France, Japan, Germany, USA"
+              disabled={loading || deleting}
             />
           </div>
         </div>
@@ -253,32 +324,36 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
 
       {/* AI Research */}
       <div className="card">
-        <h2 className="text-lg font-semibold mb-4">AI Research & Rating</h2>
+        <h2 className="text-lg font-semibold mb-4">AI Research &amp; Rating</h2>
         <ResearchPanel
           productName={formData.name}
           nicheId={formData.niche_id}
           onResearchComplete={handleResearchComplete}
-          disabled={loading}
+          disabled={loading || deleting}
         />
       </div>
 
-      {/* ASIN Lookup */}
+      {/* Amazon Link Helper (PAAPI-Free Workaround) */}
       <div className="card">
-        <h2 className="text-lg font-semibold mb-4">Amazon Product Lookup</h2>
-        <AsinLookup onProductFound={handleProductFound} disabled={loading} />
+        <h2 className="text-lg font-semibold mb-4">Amazon Affiliate Link Helper</h2>
+        <AsinLookup onLinkBuilt={handleAmazonLinkBuilt} disabled={loading || deleting} />
       </div>
 
-      {/* Image */}
+      {/* Images */}
       <div className="card">
         <h2 className="text-lg font-semibold mb-4">Product Images</h2>
         <ImageGallery
           images={formData.images}
-          onImagesChange={(images) => setFormData(prev => ({
-            ...prev,
-            images,
-            cloudinary_url: images[0]?.url || "",
-          }))}
-          disabled={loading}
+          folder={selectedNiche?.slug || "axiomatiq-products"}
+          namePrefix={formData.name ? slugify(formData.name) : undefined}
+          onImagesChange={(images) =>
+            setFormData((prev) => ({
+              ...prev,
+              images,
+              cloudinary_url: images[0]?.url || "",
+            }))
+          }
+          disabled={loading || deleting}
         />
       </div>
 
@@ -289,35 +364,37 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
           <RatingInput
             rubrics={rubrics}
             values={formData.ratings}
-            onChange={(ratings) => setFormData(prev => ({ ...prev, ratings }))}
-            disabled={loading}
+            onChange={(ratings) => setFormData((prev) => ({ ...prev, ratings }))}
+            disabled={loading || deleting}
             confidence={ratingConfidence}
           />
         </div>
       )}
 
-      {/* Notes */}
+      {/* Notes (dynamic niche labels!) */}
       <div className="card">
-        <h2 className="text-lg font-semibold mb-4">Notes & Descriptions</h2>
+        <h2 className="text-lg font-semibold mb-4">Notes &amp; Descriptions</h2>
         <div className="space-y-4">
           <div>
-            <label>Tasting Notes</label>
+            <label>{descriptionLabel}</label>
             <textarea
               value={formData.tasting_notes}
-              onChange={(e) => setFormData(prev => ({ ...prev, tasting_notes: e.target.value }))}
+              onChange={(e) => setFormData((prev) => ({ ...prev, tasting_notes: e.target.value }))}
               rows={4}
-              placeholder="Describe the product's characteristics..."
-              disabled={loading}
+              placeholder={`Enter ${descriptionLabel.toLowerCase()}...`}
+              disabled={loading || deleting}
             />
           </div>
           <div>
-            <label>Pairing Suggestions</label>
+            <label>{pairingLabel}</label>
             <textarea
               value={formData.pairing_suggestions}
-              onChange={(e) => setFormData(prev => ({ ...prev, pairing_suggestions: e.target.value }))}
+              onChange={(e) =>
+                setFormData((prev) => ({ ...prev, pairing_suggestions: e.target.value }))
+              }
               rows={4}
-              placeholder="Recommended pairings..."
-              disabled={loading}
+              placeholder={`Enter ${pairingLabel.toLowerCase()}...`}
+              disabled={loading || deleting}
             />
           </div>
         </div>
@@ -332,14 +409,17 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
           </button>
         </div>
         {listings.length === 0 ? (
-          <p className="text-gray-500 dark:text-gray-400 text-sm">No affiliate listings yet. Use ASIN lookup or add manually.</p>
+          <p className="text-gray-500 dark:text-gray-400 text-sm">
+            No affiliate listings yet. Paste an Amazon URL above or click &quot;+ Add Listing&quot;.
+          </p>
         ) : (
           <div className="space-y-4">
             {listings.map((listing, index) => (
-              <div key={index} className="border dark:border-gray-700 rounded-lg p-4 relative">
+              <div key={listing.id ?? index} className="border dark:border-gray-700 rounded-lg p-4 relative">
                 <button
                   type="button"
                   onClick={() => removeListing(index)}
+                  aria-label="Remove listing"
                   className="absolute top-2 right-2 text-gray-400 hover:text-red-500"
                 >
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -351,11 +431,13 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
                     <label>Network</label>
                     <select
                       value={listing.network_id}
-                      onChange={(e) => updateListing(index, "network_id", parseInt(e.target.value))}
-                      disabled={loading}
+                      onChange={(e) => updateListing(index, "network_id", parseInt(e.target.value, 10))}
+                      disabled={loading || deleting}
                     >
-                      {networks.map(network => (
-                        <option key={network.id} value={network.id}>{network.name}</option>
+                      {networks.map((network) => (
+                        <option key={network.id} value={network.id}>
+                          {network.name}
+                        </option>
                       ))}
                     </select>
                   </div>
@@ -365,7 +447,7 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
                       type="text"
                       value={listing.external_id}
                       onChange={(e) => updateListing(index, "external_id", e.target.value)}
-                      disabled={loading}
+                      disabled={loading || deleting}
                     />
                   </div>
                   <div>
@@ -373,9 +455,10 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
                     <input
                       type="number"
                       step="0.01"
+                      min="0"
                       value={listing.current_price}
                       onChange={(e) => updateListing(index, "current_price", e.target.value)}
-                      disabled={loading}
+                      disabled={loading || deleting}
                     />
                   </div>
                   <div className="md:col-span-2">
@@ -384,23 +467,26 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
                       type="url"
                       value={listing.affiliate_url}
                       onChange={(e) => updateListing(index, "affiliate_url", e.target.value)}
-                      disabled={loading}
+                      disabled={loading || deleting}
                     />
-                    {listing.affiliate_url && !listing.affiliate_url.includes("axiomatiq-20") && !listing.affiliate_url.includes("amzn.to/") && (
-                      <p className="text-xs text-yellow-600 dark:text-yellow-400 mt-1">
-                        Missing affiliate tag &quot;axiomatiq-20&quot; (not needed for amzn.to short links)
-                      </p>
-                    )}
+                    {isAmazonNetwork(listing.network_id) &&
+                      listing.affiliate_url &&
+                      !listing.affiliate_url.includes(partnerTag) &&
+                      !listing.affiliate_url.includes("amzn.to/") && (
+                        <p className="text-xs text-yellow-600 dark:text-yellow-400 mt-1">
+                          Missing affiliate tag &quot;{partnerTag}&quot; (not needed for amzn.to short links)
+                        </p>
+                      )}
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label>Weight</label>
+                      <label>Weight / Size</label>
                       <input
                         type="text"
                         value={listing.weight}
                         onChange={(e) => updateListing(index, "weight", e.target.value)}
-                        placeholder="e.g., 8"
-                        disabled={loading}
+                        placeholder="e.g., 8 or 210"
+                        disabled={loading || deleting}
                       />
                     </div>
                     <div>
@@ -409,8 +495,8 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
                         type="text"
                         value={listing.unit}
                         onChange={(e) => updateListing(index, "unit", e.target.value)}
-                        placeholder="e.g., oz"
-                        disabled={loading}
+                        placeholder="e.g., oz or mm"
+                        disabled={loading || deleting}
                       />
                     </div>
                   </div>
@@ -421,19 +507,65 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
         )}
       </div>
 
-      {/* Submit */}
-      <div className="flex justify-end space-x-4">
-        <button
-          type="button"
-          onClick={() => router.back()}
-          disabled={loading}
-          className="btn btn-secondary"
-        >
-          Cancel
-        </button>
-        <button type="submit" disabled={loading} className="btn btn-primary">
-          {loading ? "Saving..." : product ? "Update Product" : "Create Product"}
-        </button>
+      {/* Footer Actions */}
+      <div className="flex flex-wrap justify-between items-center gap-3 pt-2 border-t border-gray-200 dark:border-gray-700">
+        <div>
+          {product && (
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={loading || deleting}
+              className="btn btn-danger text-sm"
+            >
+              {deleting ? "Deleting..." : "Delete Product"}
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-3">
+          {product && formData.status === "published" && (
+            <button
+              type="button"
+              disabled={loading || deleting}
+              onClick={() => submitProduct("draft")}
+              className="text-sm text-gray-500 hover:text-yellow-600 dark:hover:text-yellow-400 underline"
+            >
+              Revert to Draft
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => router.back()}
+            disabled={loading || deleting}
+            className="btn btn-secondary"
+          >
+            Cancel
+          </button>
+          {!product || formData.status === "draft" ? (
+            <>
+              <button
+                type="button"
+                disabled={loading || deleting}
+                onClick={() => submitProduct("draft")}
+                className="btn btn-secondary"
+              >
+                {loading ? "Saving..." : "Save as Draft"}
+              </button>
+              <button
+                type="button"
+                disabled={loading || deleting}
+                onClick={() => submitProduct("published")}
+                className="btn btn-primary bg-green-600 hover:bg-green-700"
+              >
+                {loading ? "Publishing..." : "Publish"}
+              </button>
+            </>
+          ) : (
+            <button type="submit" disabled={loading || deleting} className="btn btn-primary">
+              {loading ? "Saving..." : "Update Product"}
+            </button>
+          )}
+        </div>
       </div>
     </form>
   );

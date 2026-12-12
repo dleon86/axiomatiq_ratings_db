@@ -1,5 +1,6 @@
 import { config } from "dotenv";
 import { neon } from "@neondatabase/serverless";
+import { normalizeProductTypes } from "../lib/types";
 
 // Load environment variables from .env file
 config();
@@ -293,7 +294,7 @@ async function migrateExistingData() {
       if (affiliateLinks.length > 0) {
         console.log(`  Migrated ${affiliateLinks.length} affiliate links`);
       }
-    } catch (e) {
+    } catch {
       // affiliate_links table might not exist
     }
   }
@@ -482,7 +483,7 @@ async function seedEdgeMongersNiche() {
     { domain: "reddit.com/r/chefknives", priority: 3 },
     { domain: "kitchenknifeforums.com", priority: 3 },
     { domain: "seriouseats.com", priority: 2 },
-    { domain: "sharpeningsupp.com", priority: 1 },
+    { domain: "sharpeningsupplies.com", priority: 1 },
   ];
   for (const source of sources) {
     await sql`
@@ -491,6 +492,130 @@ async function seedEdgeMongersNiche() {
     `;
   }
   console.log("Created knife trusted sources");
+}
+
+async function reconcileBlogPostsAndIndexes() {
+  console.log("\nReconciling blog_posts schema, trusted_sources, images, and indexes...");
+
+  // Ensure newsletter_subscribers exists in unified schema
+  await sql`
+    CREATE TABLE IF NOT EXISTS newsletter_subscribers (
+      id SERIAL PRIMARY KEY,
+      email VARCHAR(255) UNIQUE NOT NULL,
+      first_name VARCHAR(100),
+      last_name VARCHAR(100),
+      subscribed_at TIMESTAMP DEFAULT NOW(),
+      is_subscribed BOOLEAN DEFAULT TRUE
+    )
+  `;
+
+  // Reconcile blog_posts columns between legacy TasteMongers and api_db_ratings
+  await sql`ALTER TABLE blog_posts ADD COLUMN IF NOT EXISTS slug VARCHAR(255)`;
+  await sql`ALTER TABLE blog_posts ADD COLUMN IF NOT EXISTS excerpt TEXT`;
+  await sql`ALTER TABLE blog_posts ADD COLUMN IF NOT EXISTS featured_image VARCHAR(500)`;
+  await sql`ALTER TABLE blog_posts ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'published'`;
+  await sql`ALTER TABLE blog_posts ADD COLUMN IF NOT EXISTS published_at TIMESTAMP`;
+  await sql`ALTER TABLE blog_posts ADD COLUMN IF NOT EXISTS affiliate_link VARCHAR(500)`;
+  await sql`ALTER TABLE blog_posts ADD COLUMN IF NOT EXISTS niche_id INT REFERENCES niches(id)`;
+
+  // Backfill slug, status, published_at, and niche_id on legacy blog posts
+  const legacyPosts = (await sql`
+    SELECT id, title, slug, status, published_at, created_at, niche_id FROM blog_posts
+  `) as Array<{
+    id: number;
+    title: string;
+    slug: string | null;
+    status: string | null;
+    published_at: Date | null;
+    created_at: Date | null;
+    niche_id: number | null;
+  }>;
+
+  const cheeseNicheRows = (await sql`SELECT id FROM niches WHERE slug = 'cheese' LIMIT 1`) as Array<{ id: number }>;
+  const cheeseNicheId = cheeseNicheRows[0]?.id ?? null;
+
+  for (const post of legacyPosts) {
+    const slug =
+      post.slug ||
+      post.title
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "") ||
+      `post-${post.id}`;
+    const status = post.status || "published";
+    const nicheId = post.niche_id ?? cheeseNicheId;
+
+    await sql`
+      UPDATE blog_posts
+      SET
+        slug = COALESCE(slug, ${slug}),
+        status = COALESCE(status, ${status}),
+        published_at = CASE
+          WHEN status = 'published' OR status IS NULL THEN COALESCE(published_at, created_at, NOW())
+          ELSE published_at
+        END,
+        niche_id = COALESCE(niche_id, ${nicheId})
+      WHERE id = ${post.id}
+    `;
+  }
+
+  // Fix known typo in knife trusted_sources
+  await sql`
+    UPDATE trusted_sources
+    SET domain = 'sharpeningsupplies.com'
+    WHERE domain = 'sharpeningsupp.com'
+  `;
+
+  // Sync any products that have cloudinary_url set but empty images JSONB
+  await sql`
+    UPDATE products
+    SET images = jsonb_build_array(jsonb_build_object(
+      'url', cloudinary_url,
+      'publicId', '',
+      'sort_order', 0
+    ))
+    WHERE cloudinary_url IS NOT NULL
+      AND cloudinary_url != ''
+      AND (images IS NULL OR images = '[]'::jsonb)
+  `;
+
+  // Create helpful indexes
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_blog_posts_slug ON blog_posts(slug)`;
+  await sql`CREATE INDEX IF NOT EXISTS idx_blog_posts_niche_status ON blog_posts(niche_id, status)`;
+  await sql`CREATE INDEX IF NOT EXISTS idx_products_niche_status ON products(niche_id, status)`;
+  await sql`CREATE INDEX IF NOT EXISTS idx_product_listings_product_id ON product_listings(product_id)`;
+  await sql`CREATE INDEX IF NOT EXISTS idx_rating_rubrics_niche_id ON rating_rubrics(niche_id)`;
+  await sql`CREATE INDEX IF NOT EXISTS idx_trusted_sources_niche_id ON trusted_sources(niche_id)`;
+
+  console.log("Schema reconciliation and indexes complete!");
+}
+
+async function cleanCorruptedProductTypes() {
+  console.log("\nNormalizing and canonicalizing product type arrays...");
+  const rows = (await sql`SELECT id, name, type FROM products WHERE type IS NOT NULL`) as Array<{
+    id: number;
+    name: string;
+    type: unknown;
+  }>;
+
+  let fixed = 0;
+  for (const row of rows) {
+    const cleaned = normalizeProductTypes(row.type);
+    const currentJson = JSON.stringify(row.type);
+    const cleanedJson = JSON.stringify(cleaned);
+    if (currentJson !== cleanedJson) {
+      await sql`
+        UPDATE products
+        SET type = ${cleanedJson}::jsonb, updated_at = NOW()
+        WHERE id = ${row.id}
+      `;
+      console.log(`  Normalized "${row.name}": ${currentJson} -> ${cleanedJson}`);
+      fixed++;
+    }
+  }
+  console.log(`Normalized ${fixed} product type array(s).`);
 }
 
 async function main() {
@@ -503,6 +628,8 @@ async function main() {
     await addProductStatusColumn();
     await addProductImagesColumn();
     await seedEdgeMongersNiche();
+    await reconcileBlogPostsAndIndexes();
+    await cleanCorruptedProductTypes();
     console.log("\n=== Migration completed successfully! ===");
     process.exit(0);
   } catch (error) {

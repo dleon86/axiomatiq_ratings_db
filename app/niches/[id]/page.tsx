@@ -23,6 +23,10 @@ interface NicheData {
   name: string;
   slug: string;
   display_name: string | null;
+  description_field_label: string | null;
+  description_prompt: string | null;
+  pairing_field_label: string | null;
+  pairing_prompt: string | null;
   rubrics: Rubric[];
   trusted_sources: TrustedSource[];
 }
@@ -41,6 +45,10 @@ export default function EditNichePage() {
     name: "",
     slug: "",
     display_name: "",
+    description_field_label: "Tasting Notes",
+    description_prompt: "",
+    pairing_field_label: "Pairing Suggestions",
+    pairing_prompt: "",
   });
 
   const [rubrics, setRubrics] = useState<Rubric[]>([]);
@@ -48,19 +56,27 @@ export default function EditNichePage() {
 
   useEffect(() => {
     fetch(`/api/niches/${nicheId}`)
-      .then((res) => res.json())
-      .then((data: NicheData) => {
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to load niche");
+        return data as NicheData;
+      })
+      .then((data) => {
         setFormData({
           name: data.name,
           slug: data.slug,
           display_name: data.display_name || "",
+          description_field_label: data.description_field_label || "Tasting Notes",
+          description_prompt: data.description_prompt || "",
+          pairing_field_label: data.pairing_field_label || "Pairing Suggestions",
+          pairing_prompt: data.pairing_prompt || "",
         });
         setRubrics(data.rubrics || []);
         setTrustedSources(data.trusted_sources || []);
         setLoading(false);
       })
       .catch((err) => {
-        setError(err.message);
+        setError(err instanceof Error ? err.message : "Failed to load niche");
         setLoading(false);
       });
   }, [nicheId]);
@@ -80,7 +96,8 @@ export default function EditNichePage() {
     const updated = [...rubrics];
     updated[index] = { ...updated[index], [field]: value };
 
-    if (field === "display_name" && typeof value === "string") {
+    // Only auto-generate metric_key for brand-new rubrics so existing product ratings are never orphaned
+    if (field === "display_name" && typeof value === "string" && !updated[index].id) {
       updated[index].metric_key = value
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "_")
@@ -91,7 +108,7 @@ export default function EditNichePage() {
   };
 
   const addSource = () => {
-    setTrustedSources([...trustedSources, { domain: "", priority: trustedSources.length }]);
+    setTrustedSources([...trustedSources, { domain: "", priority: trustedSources.length + 1 }]);
   };
 
   const removeSource = (index: number) => {
@@ -111,7 +128,7 @@ export default function EditNichePage() {
 
     try {
       const validRubrics = rubrics.filter((r) => r.metric_key && r.display_name);
-      const validSources = trustedSources.filter((s) => s.domain);
+      const validSources = trustedSources.filter((s) => s.domain.trim());
 
       const response = await fetch(`/api/niches/${nicheId}`, {
         method: "PUT",
@@ -124,7 +141,7 @@ export default function EditNichePage() {
       });
 
       if (!response.ok) {
-        const data = await response.json();
+        const data = await response.json().catch(() => ({}));
         throw new Error(data.error || "Failed to update niche");
       }
 
@@ -144,15 +161,11 @@ export default function EditNichePage() {
 
     setDeleting(true);
     try {
-      const response = await fetch(`/api/niches/${nicheId}`, {
-        method: "DELETE",
-      });
-
+      const response = await fetch(`/api/niches/${nicheId}`, { method: "DELETE" });
       if (!response.ok) {
-        const data = await response.json();
+        const data = await response.json().catch(() => ({}));
         throw new Error(data.error || "Failed to delete niche");
       }
-
       router.push("/niches");
       router.refresh();
     } catch (err) {
@@ -173,11 +186,7 @@ export default function EditNichePage() {
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Edit Niche</h1>
-        <button
-          onClick={handleDelete}
-          disabled={deleting}
-          className="btn btn-danger"
-        >
+        <button onClick={handleDelete} disabled={deleting} className="btn btn-danger">
           {deleting ? "Deleting..." : "Delete Niche"}
         </button>
       </div>
@@ -225,6 +234,62 @@ export default function EditNichePage() {
           </div>
         </div>
 
+        {/* AI Prompts & Field Labels */}
+        <div className="card">
+          <h2 className="text-lg font-semibold mb-2">AI Prompt Templates &amp; Field Labels</h2>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
+            Customize the section labels shown in Product forms &amp; storefronts, and the prompts Claude uses during Research &amp; Content Audit.
+          </p>
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label>Primary Notes Label</label>
+                <input
+                  type="text"
+                  value={formData.description_field_label}
+                  onChange={(e) =>
+                    setFormData({ ...formData, description_field_label: e.target.value })
+                  }
+                  placeholder="e.g., Tasting Notes or Performance Notes"
+                  disabled={saving}
+                />
+              </div>
+              <div>
+                <label>Secondary Notes Label</label>
+                <input
+                  type="text"
+                  value={formData.pairing_field_label}
+                  onChange={(e) =>
+                    setFormData({ ...formData, pairing_field_label: e.target.value })
+                  }
+                  placeholder="e.g., Pairing Suggestions or Recommended Uses"
+                  disabled={saving}
+                />
+              </div>
+            </div>
+            <div>
+              <label>Primary Notes AI Prompt</label>
+              <textarea
+                rows={3}
+                value={formData.description_prompt}
+                onChange={(e) => setFormData({ ...formData, description_prompt: e.target.value })}
+                placeholder="Instructions for AI when generating the primary notes..."
+                disabled={saving}
+              />
+            </div>
+            <div>
+              <label>Secondary Notes AI Prompt</label>
+              <textarea
+                rows={3}
+                value={formData.pairing_prompt}
+                onChange={(e) => setFormData({ ...formData, pairing_prompt: e.target.value })}
+                placeholder="Instructions for AI when generating pairings / recommended uses..."
+                disabled={saving}
+              />
+            </div>
+          </div>
+        </div>
+
         {/* Rating Rubrics */}
         <div className="card">
           <div className="flex justify-between items-center mb-4">
@@ -235,10 +300,11 @@ export default function EditNichePage() {
           </div>
           <div className="space-y-4">
             {rubrics.map((rubric, index) => (
-              <div key={index} className="border dark:border-gray-700 rounded-lg p-4 relative">
+              <div key={rubric.id ?? index} className="border dark:border-gray-700 rounded-lg p-4 relative">
                 <button
                   type="button"
                   onClick={() => removeRubric(index)}
+                  aria-label="Remove rubric"
                   className="absolute top-2 right-2 text-gray-400 hover:text-red-500"
                 >
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -256,7 +322,7 @@ export default function EditNichePage() {
                     />
                   </div>
                   <div>
-                    <label>Key</label>
+                    <label>Key {rubric.id ? "(locked to preserve existing ratings)" : ""}</label>
                     <input
                       type="text"
                       value={rubric.metric_key}
@@ -278,7 +344,7 @@ export default function EditNichePage() {
                     <input
                       type="number"
                       value={rubric.min_value}
-                      onChange={(e) => updateRubric(index, "min_value", parseInt(e.target.value))}
+                      onChange={(e) => updateRubric(index, "min_value", parseInt(e.target.value, 10))}
                       disabled={saving}
                     />
                   </div>
@@ -287,7 +353,7 @@ export default function EditNichePage() {
                     <input
                       type="number"
                       value={rubric.max_value}
-                      onChange={(e) => updateRubric(index, "max_value", parseInt(e.target.value))}
+                      onChange={(e) => updateRubric(index, "max_value", parseInt(e.target.value, 10))}
                       disabled={saving}
                     />
                   </div>
@@ -308,12 +374,15 @@ export default function EditNichePage() {
               + Add Source
             </button>
           </div>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
+            Domains prioritized by Tavily during AI product research.
+          </p>
           {trustedSources.length === 0 ? (
             <p className="text-gray-400 dark:text-gray-500 text-sm">No trusted sources configured.</p>
           ) : (
             <div className="space-y-3">
               {trustedSources.map((source, index) => (
-                <div key={index} className="flex items-center space-x-3">
+                <div key={source.id ?? index} className="flex items-center space-x-3">
                   <input
                     type="text"
                     value={source.domain}
@@ -324,13 +393,14 @@ export default function EditNichePage() {
                   <input
                     type="number"
                     value={source.priority}
-                    onChange={(e) => updateSource(index, "priority", parseInt(e.target.value))}
+                    onChange={(e) => updateSource(index, "priority", parseInt(e.target.value, 10))}
                     className="w-20"
                     disabled={saving}
                   />
                   <button
                     type="button"
                     onClick={() => removeSource(index)}
+                    aria-label="Remove source"
                     className="text-gray-400 hover:text-red-500"
                   >
                     <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -343,7 +413,6 @@ export default function EditNichePage() {
           )}
         </div>
 
-        {/* Submit */}
         <div className="flex justify-end space-x-4">
           <button
             type="button"

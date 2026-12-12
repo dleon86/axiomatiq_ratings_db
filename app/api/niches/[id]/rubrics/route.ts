@@ -13,7 +13,10 @@ export async function GET(
   }
 
   const { id } = await params;
-  const nicheId = parseInt(id);
+  const nicheId = Number(id);
+  if (!Number.isInteger(nicheId) || nicheId <= 0) {
+    return NextResponse.json({ error: "Invalid niche ID" }, { status: 400 });
+  }
 
   try {
     const rubrics = await sql`

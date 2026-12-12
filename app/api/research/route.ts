@@ -1,13 +1,11 @@
-// app/api/research/route.ts
-
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { getRubricsForNiche, sql } from "@/lib/db";
+import { getRubricsForNiche, getTrustedSourcesForNiche, sql } from "@/lib/db";
 import { researchAndRateProduct } from "@/lib/research";
+import { formatAiError } from "@/lib/anthropic";
 
 export async function POST(request: NextRequest) {
-  // Auth check
   const session = await getServerSession(authOptions);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -15,32 +13,40 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const { productName, nicheId } = body;
+    const productName = typeof body.productName === "string" ? body.productName.trim() : "";
+    const nicheId = Number(body.nicheId);
 
-    if (!productName || !nicheId) {
+    if (!productName || !Number.isInteger(nicheId) || nicheId <= 0) {
       return NextResponse.json(
-        { error: "productName and nicheId are required" },
+        { error: "Valid productName and nicheId are required" },
         { status: 400 }
       );
     }
 
-    // Get niche with prompt templates
-    const niches = await sql`
-      SELECT id, name, description_prompt, pairing_prompt
+    const niches = (await sql`
+      SELECT id, name, slug, description_prompt, pairing_prompt
       FROM niches WHERE id = ${nicheId} LIMIT 1
-    `;
+    `) as Array<{
+      id: number;
+      name: string;
+      slug: string;
+      description_prompt: string | null;
+      pairing_prompt: string | null;
+    }>;
+
     if (niches.length === 0) {
       return NextResponse.json({ error: "Niche not found" }, { status: 404 });
     }
     const niche = niches[0];
 
-    // Get rubrics for this niche
-    const rubrics = await getRubricsForNiche(nicheId);
+    const [rubrics, trustedSources] = await Promise.all([
+      getRubricsForNiche(nicheId),
+      getTrustedSourcesForNiche(nicheId),
+    ]);
 
-    // Run research pipeline with niche-specific prompts
     const result = await researchAndRateProduct(
       productName,
-      niche.name as string,
+      niche.slug || niche.name,
       rubrics.map((r) => ({
         metric_key: r.metric_key,
         display_name: r.display_name,
@@ -48,16 +54,17 @@ export async function POST(request: NextRequest) {
         max_value: r.max_value,
       })),
       {
-        descriptionPrompt: niche.description_prompt as string | null,
-        pairingPrompt: niche.pairing_prompt as string | null,
-      }
+        descriptionPrompt: niche.description_prompt,
+        pairingPrompt: niche.pairing_prompt,
+      },
+      trustedSources.map((s) => s.domain)
     );
 
     return NextResponse.json(result);
   } catch (error) {
     console.error("Research error:", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Research failed" },
+      { error: formatAiError(error, "Failed to complete product research") },
       { status: 500 }
     );
   }

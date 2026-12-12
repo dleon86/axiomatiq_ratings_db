@@ -1,7 +1,7 @@
 import { getServerSession } from "next-auth";
 import { redirect, notFound } from "next/navigation";
 import { authOptions } from "@/lib/auth";
-import { sql, Product, Niche, AffiliateNetwork } from "@/lib/db";
+import { sql, Product, Niche, AffiliateNetwork, getNiches, getAffiliateNetworks } from "@/lib/db";
 import { ProductForm } from "@/components/ProductForm";
 
 interface ProductListing {
@@ -31,22 +31,13 @@ async function getProduct(id: number): Promise<(Product & { listings: ProductLis
     FROM product_listings pl
     JOIN affiliate_networks an ON pl.network_id = an.id
     WHERE pl.product_id = ${id}
+    ORDER BY pl.id
   `;
 
   return {
     ...(products[0] as Product),
     listings: listings as ProductListing[],
   };
-}
-
-async function getNiches(): Promise<Niche[]> {
-  const result = await sql`SELECT * FROM niches ORDER BY name`;
-  return result as Niche[];
-}
-
-async function getNetworks(): Promise<AffiliateNetwork[]> {
-  const result = await sql`SELECT id, name, api_type, created_at FROM affiliate_networks ORDER BY name`;
-  return result as AffiliateNetwork[];
 }
 
 export default async function EditProductPage({
@@ -60,12 +51,15 @@ export default async function EditProductPage({
   }
 
   const { id } = await params;
-  const productId = parseInt(id);
+  const productId = Number(id);
+  if (!Number.isInteger(productId) || productId <= 0) {
+    notFound();
+  }
 
   const [product, niches, networks] = await Promise.all([
     getProduct(productId),
-    getNiches(),
-    getNetworks(),
+    getNiches() as Promise<Niche[]>,
+    getAffiliateNetworks() as Promise<AffiliateNetwork[]>,
   ]);
 
   if (!product) {

@@ -19,10 +19,11 @@ export async function uploadImage(
   options: {
     folder?: string;
     publicId?: string;
+    mimeType?: string;
     transformation?: Record<string, unknown>;
   } = {}
 ): Promise<UploadResult> {
-  const { folder = "axiomatiq-products", publicId, transformation } = options;
+  const { folder = "axiomatiq-products", publicId, mimeType = "image/jpeg", transformation } = options;
 
   let uploadData: string;
 
@@ -31,13 +32,13 @@ export async function uploadImage(
     uploadData = file;
   } else if (Buffer.isBuffer(file)) {
     // Buffer to base64
-    uploadData = `data:image/jpeg;base64,${file.toString("base64")}`;
+    uploadData = `data:${mimeType};base64,${file.toString("base64")}`;
   } else {
     // File object
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
-    const mimeType = file.type || "image/jpeg";
-    uploadData = `data:${mimeType};base64,${buffer.toString("base64")}`;
+    const fileMime = file.type || mimeType;
+    uploadData = `data:${fileMime};base64,${buffer.toString("base64")}`;
   }
 
   const result = await cloudinary.uploader.upload(uploadData, {

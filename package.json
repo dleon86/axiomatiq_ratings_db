@@ -6,9 +6,10 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "eslint .",
     "migrate": "tsx scripts/migrate.ts",
-    "backfill": "npx tsx scripts/backfill-legacy-data.ts"
+    "backfill": "tsx scripts/backfill-legacy-data.ts",
+    "upload:cheeses": "tsx scripts/upload-cheese-images.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.93.0",
@@ -16,19 +17,20 @@
     "cloudinary": "^2.0.0",
     "crypto-js": "^4.2.0",
     "dotenv": "^17.2.3",
-    "next": "^15.1.0",
+    "next": "^15.5.12",
     "next-auth": "^4.24.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@eslint/eslintrc": "^3.3.1",
     "@types/crypto-js": "^4.2.0",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "autoprefixer": "^10.4.0",
     "eslint": "^9.0.0",
-    "eslint-config-next": "^15.1.0",
+    "eslint-config-next": "^15.5.12",
     "postcss": "^8.4.0",
     "tailwindcss": "^3.4.0",
     "tsx": "^4.19.0",

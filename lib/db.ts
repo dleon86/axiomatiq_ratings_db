@@ -1,14 +1,20 @@
-import { neon } from "@neondatabase/serverless";
+import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 
-const databaseUrl = process.env.POSTGRES_DATABASE_URL;
+const databaseUrl =
+  process.env.POSTGRES_DATABASE_URL ||
+  process.env.POSTGRES_URL ||
+  process.env.DATABASE_URL;
 
-if (!databaseUrl) {
+const isBuildTime = process.env.NEXT_PHASE === "phase-production-build";
+
+if (!databaseUrl && !isBuildTime) {
   throw new Error("POSTGRES_DATABASE_URL environment variable is required");
 }
 
-export const sql = neon(databaseUrl);
+export const sql: NeonQueryFunction<false, false> = databaseUrl
+  ? neon(databaseUrl)
+  : ((() => Promise.resolve([])) as unknown as NeonQueryFunction<false, false>);
 
-// Type definitions for database entities
 export interface Niche {
   id: number;
   name: string;
@@ -64,9 +70,9 @@ export interface Product {
 
 export interface ResearchData {
   summary: string;
-  consensus: string[];
-  differing_views: string[];
-  sources: { url: string; accessed: string }[];
+  consensus?: string[];
+  differing_views?: string[];
+  sources: { url: string; title?: string; accessed?: string }[];
   ratings: Record<string, { score: number; confidence: string }>;
   generated_at: string;
 }
@@ -83,6 +89,7 @@ export interface ProductListing {
   id: number;
   product_id: number;
   network_id: number;
+  network_name?: string;
   external_id: string | null;
   affiliate_url: string | null;
   current_price: number | null;
@@ -94,24 +101,29 @@ export interface ProductListing {
   updated_at: Date;
 }
 
-// Blog types (kept from existing schema)
 export interface BlogPost {
   id: number;
+  niche_id: number | null;
   title: string;
   slug: string;
   content: string;
   excerpt: string | null;
   featured_image: string | null;
+  affiliate_link: string | null;
   status: "draft" | "published";
   published_at: Date | null;
   created_at: Date;
   updated_at: Date;
 }
 
-// Helper functions
 export async function getNiches(): Promise<Niche[]> {
   const result = await sql`SELECT * FROM niches ORDER BY name`;
   return result as Niche[];
+}
+
+export async function getNicheById(id: number): Promise<Niche | null> {
+  const result = await sql`SELECT * FROM niches WHERE id = ${id} LIMIT 1`;
+  return (result[0] as Niche) || null;
 }
 
 export async function getNicheBySlug(slug: string): Promise<Niche | null> {
@@ -120,69 +132,36 @@ export async function getNicheBySlug(slug: string): Promise<Niche | null> {
 }
 
 export async function getRubricsForNiche(nicheId: number): Promise<RatingRubric[]> {
-  const result = await sql`SELECT * FROM rating_rubrics WHERE niche_id = ${nicheId} ORDER BY sort_order`;
+  const result = await sql`
+    SELECT * FROM rating_rubrics WHERE niche_id = ${nicheId} ORDER BY sort_order
+  `;
   return result as RatingRubric[];
 }
 
-export async function getProducts(nicheId?: number): Promise<Product[]> {
-  if (nicheId) {
-    const result = await sql`SELECT * FROM products WHERE niche_id = ${nicheId} ORDER BY name`;
-    return result as Product[];
-  }
-  const result = await sql`SELECT * FROM products ORDER BY name`;
-  return result as Product[];
-}
-
-export async function getProductById(id: number): Promise<Product | null> {
-  const result = await sql`SELECT * FROM products WHERE id = ${id} LIMIT 1`;
-  return (result[0] as Product) || null;
-}
-
-export async function getProductWithListings(id: number): Promise<{
-  product: Product;
-  listings: ProductListing[];
-} | null> {
-  const productResult = await sql`SELECT * FROM products WHERE id = ${id} LIMIT 1`;
-  if (!productResult[0]) return null;
-
-  const listings = await sql`
-    SELECT pl.*, an.name as network_name
-    FROM product_listings pl
-    JOIN affiliate_networks an ON pl.network_id = an.id
-    WHERE pl.product_id = ${id}
+export async function getTrustedSourcesForNiche(nicheId: number): Promise<TrustedSource[]> {
+  const result = await sql`
+    SELECT * FROM trusted_sources WHERE niche_id = ${nicheId} ORDER BY priority DESC, id ASC
   `;
-
-  return {
-    product: productResult[0] as Product,
-    listings: listings as ProductListing[],
-  };
+  return result as TrustedSource[];
 }
 
 export async function getAffiliateNetworks(): Promise<AffiliateNetwork[]> {
-  const result = await sql`SELECT id, name, api_type, created_at FROM affiliate_networks ORDER BY name`;
+  const result = await sql`
+    SELECT id, name, api_type, created_at FROM affiliate_networks ORDER BY name
+  `;
   return result as AffiliateNetwork[];
 }
 
 export async function getStaleListings(hoursOld: number = 24): Promise<ProductListing[]> {
+  const safeHours = Number.isFinite(hoursOld) && hoursOld > 0 ? Math.floor(hoursOld) : 24;
   const result = await sql`
     SELECT pl.*, p.name as product_name, an.name as network_name
     FROM product_listings pl
     JOIN products p ON pl.product_id = p.id
     JOIN affiliate_networks an ON pl.network_id = an.id
-    WHERE pl.price_updated_at < NOW() - INTERVAL '${hoursOld} hours'
-    OR pl.price_updated_at IS NULL
+    WHERE pl.price_updated_at < NOW() - (${safeHours} * INTERVAL '1 hour')
+       OR pl.price_updated_at IS NULL
     ORDER BY pl.price_updated_at ASC NULLS FIRST
   `;
   return result as ProductListing[];
-}
-
-export async function getProductCounts(): Promise<{ niche_id: number; niche_name: string; count: number }[]> {
-  const result = await sql`
-    SELECT n.id as niche_id, n.name as niche_name, COUNT(p.id)::int as count
-    FROM niches n
-    LEFT JOIN products p ON n.id = p.niche_id
-    GROUP BY n.id, n.name
-    ORDER BY n.name
-  `;
-  return result as { niche_id: number; niche_name: string; count: number }[];
 }

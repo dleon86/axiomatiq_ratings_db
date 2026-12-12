@@ -2,6 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { normalizeProductTypes } from "@/lib/types";
+
+function parsePrice(val: unknown): number | null {
+  if (val === null || val === undefined || val === "") return null;
+  const parsed = Number(val);
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 100) / 100 : null;
+}
 
 export async function GET(request: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -10,26 +17,30 @@ export async function GET(request: NextRequest) {
   }
 
   const { searchParams } = new URL(request.url);
-  const nicheId = searchParams.get("niche_id");
+  const nicheIdParam = searchParams.get("niche_id");
 
   try {
-    let products;
-    if (nicheId) {
-      products = await sql`
+    if (nicheIdParam) {
+      const nicheId = Number(nicheIdParam);
+      if (!Number.isInteger(nicheId) || nicheId <= 0) {
+        return NextResponse.json({ error: "Invalid niche_id" }, { status: 400 });
+      }
+      const products = await sql`
         SELECT p.*, n.name as niche_name
         FROM products p
         JOIN niches n ON p.niche_id = n.id
-        WHERE p.niche_id = ${parseInt(nicheId)}
+        WHERE p.niche_id = ${nicheId}
         ORDER BY p.name
       `;
-    } else {
-      products = await sql`
-        SELECT p.*, n.name as niche_name
-        FROM products p
-        JOIN niches n ON p.niche_id = n.id
-        ORDER BY p.name
-      `;
+      return NextResponse.json(products);
     }
+
+    const products = await sql`
+      SELECT p.*, n.name as niche_name
+      FROM products p
+      JOIN niches n ON p.niche_id = n.id
+      ORDER BY p.name
+    `;
     return NextResponse.json(products);
   } catch (error) {
     console.error("Error fetching products:", error);
@@ -45,64 +56,75 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const {
-      niche_id,
-      name,
-      type,
-      origin,
-      ratings,
-      tasting_notes,
-      pairing_suggestions,
-      cloudinary_url,
-      images,
-      status,
-      research_data,
-      listings,
-    } = body;
+    const nicheId = Number(body.niche_id);
+    const name = typeof body.name === "string" ? body.name.trim() : "";
 
-    if (!niche_id || !name) {
-      return NextResponse.json({ error: "Niche and name are required" }, { status: 400 });
+    if (!Number.isInteger(nicheId) || nicheId <= 0 || !name) {
+      return NextResponse.json({ error: "Valid niche_id and name are required" }, { status: 400 });
     }
 
-    // Insert product
+    const type = normalizeProductTypes(body.type);
+    const origin = typeof body.origin === "string" && body.origin.trim() ? body.origin.trim() : null;
+    const ratings = body.ratings && typeof body.ratings === "object" ? body.ratings : {};
+    const tastingNotes = typeof body.tasting_notes === "string" && body.tasting_notes.trim() ? body.tasting_notes : null;
+    const pairingSuggestions =
+      typeof body.pairing_suggestions === "string" && body.pairing_suggestions.trim()
+        ? body.pairing_suggestions
+        : null;
+    const images = Array.isArray(body.images) ? body.images : [];
+    const primaryUrl =
+      (typeof body.cloudinary_url === "string" && body.cloudinary_url.trim()) ||
+      images[0]?.url ||
+      null;
+    const status = body.status === "draft" ? "draft" : "published";
+    const researchData = body.research_data && typeof body.research_data === "object" ? body.research_data : null;
+    const listings = Array.isArray(body.listings) ? body.listings : [];
+
     const result = await sql`
-      INSERT INTO products (niche_id, name, type, origin, ratings, tasting_notes, pairing_suggestions, cloudinary_url, images, status, research_data)
+      INSERT INTO products (
+        niche_id, name, type, origin, ratings, tasting_notes, pairing_suggestions,
+        cloudinary_url, images, status, research_data
+      )
       VALUES (
-        ${niche_id},
+        ${nicheId},
         ${name},
-        ${JSON.stringify(type || [])},
-        ${origin || null},
-        ${JSON.stringify(ratings || {})},
-        ${tasting_notes || null},
-        ${pairing_suggestions || null},
-        ${cloudinary_url || null},
-        ${JSON.stringify(images || [])},
-        ${status || 'published'},
-        ${research_data ? JSON.stringify(research_data) : null}
+        ${JSON.stringify(type)}::jsonb,
+        ${origin},
+        ${JSON.stringify(ratings)}::jsonb,
+        ${tastingNotes},
+        ${pairingSuggestions},
+        ${primaryUrl},
+        ${JSON.stringify(images)}::jsonb,
+        ${status},
+        ${researchData ? JSON.stringify(researchData) : null}::jsonb
       )
       RETURNING id
     `;
 
-    const productId = result[0].id;
+    const productId = (result[0] as { id: number }).id;
 
-    // Insert listings
-    if (listings && Array.isArray(listings)) {
-      for (const listing of listings) {
-        if (listing.network_id && (listing.external_id || listing.affiliate_url)) {
-          await sql`
-            INSERT INTO product_listings (product_id, network_id, external_id, affiliate_url, current_price, weight, unit, price_updated_at)
-            VALUES (
-              ${productId},
-              ${listing.network_id},
-              ${listing.external_id || null},
-              ${listing.affiliate_url || null},
-              ${listing.current_price ? parseFloat(listing.current_price) : null},
-              ${listing.weight || null},
-              ${listing.unit || null},
-              NOW()
-            )
-          `;
-        }
+    for (const listing of listings) {
+      const networkId = Number(listing.network_id);
+      const externalId = typeof listing.external_id === "string" && listing.external_id.trim() ? listing.external_id.trim() : null;
+      const affiliateUrl = typeof listing.affiliate_url === "string" && listing.affiliate_url.trim() ? listing.affiliate_url.trim() : null;
+      if (Number.isInteger(networkId) && networkId > 0 && (externalId || affiliateUrl)) {
+        const price = parsePrice(listing.current_price);
+        await sql`
+          INSERT INTO product_listings (
+            product_id, network_id, external_id, affiliate_url,
+            current_price, weight, unit, price_updated_at
+          )
+          VALUES (
+            ${productId},
+            ${networkId},
+            ${externalId},
+            ${affiliateUrl},
+            ${price},
+            ${listing.weight || null},
+            ${listing.unit || null},
+            ${price !== null ? new Date().toISOString() : null}
+          )
+        `;
       }
     }
 

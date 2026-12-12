@@ -25,27 +25,26 @@ export default function NewNichePage() {
     name: "",
     slug: "",
     display_name: "",
+    description_field_label: "Tasting Notes",
+    description_prompt: "",
+    pairing_field_label: "Pairing Suggestions",
+    pairing_prompt: "",
   });
 
   const [rubrics, setRubrics] = useState<Rubric[]>([
-    { metric_key: "", display_name: "", description: "", min_value: 1, max_value: 10 },
+    { metric_key: "overall_rating", display_name: "Overall Rating", description: "Overall quality assessment", min_value: 1, max_value: 10 },
   ]);
 
   const [trustedSources, setTrustedSources] = useState<TrustedSource[]>([]);
 
-  const generateSlug = (name: string) => {
-    return name
+  const generateSlug = (name: string) =>
+    name
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "");
-  };
 
   const handleNameChange = (name: string) => {
-    setFormData({
-      ...formData,
-      name,
-      slug: generateSlug(name),
-    });
+    setFormData({ ...formData, name, slug: generateSlug(name) });
   };
 
   const addRubric = () => {
@@ -62,20 +61,17 @@ export default function NewNichePage() {
   const updateRubric = (index: number, field: keyof Rubric, value: string | number) => {
     const updated = [...rubrics];
     updated[index] = { ...updated[index], [field]: value };
-
-    // Auto-generate metric_key from display_name
     if (field === "display_name" && typeof value === "string") {
       updated[index].metric_key = value
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "_")
         .replace(/^_|_$/g, "");
     }
-
     setRubrics(updated);
   };
 
   const addSource = () => {
-    setTrustedSources([...trustedSources, { domain: "", priority: trustedSources.length }]);
+    setTrustedSources([...trustedSources, { domain: "", priority: trustedSources.length + 1 }]);
   };
 
   const removeSource = (index: number) => {
@@ -94,7 +90,6 @@ export default function NewNichePage() {
     setError(null);
 
     try {
-      // First create the niche
       const nicheResponse = await fetch("/api/niches", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -102,18 +97,16 @@ export default function NewNichePage() {
       });
 
       if (!nicheResponse.ok) {
-        const data = await nicheResponse.json();
+        const data = await nicheResponse.json().catch(() => ({}));
         throw new Error(data.error || "Failed to create niche");
       }
 
       const { id: nicheId } = await nicheResponse.json();
-
-      // Then update with rubrics and sources
-      const validRubrics = rubrics.filter(r => r.metric_key && r.display_name);
-      const validSources = trustedSources.filter(s => s.domain);
+      const validRubrics = rubrics.filter((r) => r.metric_key && r.display_name);
+      const validSources = trustedSources.filter((s) => s.domain.trim());
 
       if (validRubrics.length > 0 || validSources.length > 0) {
-        await fetch(`/api/niches/${nicheId}`, {
+        const putRes = await fetch(`/api/niches/${nicheId}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -122,6 +115,10 @@ export default function NewNichePage() {
             trusted_sources: validSources,
           }),
         });
+        if (!putRes.ok) {
+          const data = await putRes.json().catch(() => ({}));
+          throw new Error(data.error || "Niche created, but failed to save rubrics/sources");
+        }
       }
 
       router.push("/niches");
@@ -144,7 +141,6 @@ export default function NewNichePage() {
           </div>
         )}
 
-        {/* Basic Info */}
         <div className="card">
           <h2 className="text-lg font-semibold mb-4">Basic Information</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -183,7 +179,54 @@ export default function NewNichePage() {
           </div>
         </div>
 
-        {/* Rating Rubrics */}
+        <div className="card">
+          <h2 className="text-lg font-semibold mb-4">AI Prompt Templates &amp; Field Labels</h2>
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label>Primary Notes Label</label>
+                <input
+                  type="text"
+                  value={formData.description_field_label}
+                  onChange={(e) =>
+                    setFormData({ ...formData, description_field_label: e.target.value })
+                  }
+                  disabled={loading}
+                />
+              </div>
+              <div>
+                <label>Secondary Notes Label</label>
+                <input
+                  type="text"
+                  value={formData.pairing_field_label}
+                  onChange={(e) =>
+                    setFormData({ ...formData, pairing_field_label: e.target.value })
+                  }
+                  disabled={loading}
+                />
+              </div>
+            </div>
+            <div>
+              <label>Primary Notes AI Prompt</label>
+              <textarea
+                rows={3}
+                value={formData.description_prompt}
+                onChange={(e) => setFormData({ ...formData, description_prompt: e.target.value })}
+                disabled={loading}
+              />
+            </div>
+            <div>
+              <label>Secondary Notes AI Prompt</label>
+              <textarea
+                rows={3}
+                value={formData.pairing_prompt}
+                onChange={(e) => setFormData({ ...formData, pairing_prompt: e.target.value })}
+                disabled={loading}
+              />
+            </div>
+          </div>
+        </div>
+
         <div className="card">
           <div className="flex justify-between items-center mb-4">
             <h2 className="text-lg font-semibold">Rating Rubrics</h2>
@@ -191,17 +234,14 @@ export default function NewNichePage() {
               + Add Metric
             </button>
           </div>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
-            Define the rating dimensions for this niche. Products will be rated on each metric.
-          </p>
           <div className="space-y-4">
             {rubrics.map((rubric, index) => (
               <div key={index} className="border dark:border-gray-700 rounded-lg p-4 relative">
                 <button
                   type="button"
                   onClick={() => removeRubric(index)}
-                  className="absolute top-2 right-2 text-gray-400 hover:text-red-500"
                   disabled={rubrics.length === 1}
+                  className="absolute top-2 right-2 text-gray-400 hover:text-red-500 disabled:opacity-30"
                 >
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -214,7 +254,6 @@ export default function NewNichePage() {
                       type="text"
                       value={rubric.display_name}
                       onChange={(e) => updateRubric(index, "display_name", e.target.value)}
-                      placeholder="e.g., Flavor Intensity"
                       disabled={loading}
                     />
                   </div>
@@ -224,7 +263,6 @@ export default function NewNichePage() {
                       type="text"
                       value={rubric.metric_key}
                       onChange={(e) => updateRubric(index, "metric_key", e.target.value)}
-                      placeholder="e.g., flavor_intensity"
                       disabled={loading}
                     />
                   </div>
@@ -234,7 +272,6 @@ export default function NewNichePage() {
                       type="text"
                       value={rubric.description}
                       onChange={(e) => updateRubric(index, "description", e.target.value)}
-                      placeholder="How intense is the flavor?"
                       disabled={loading}
                     />
                   </div>
@@ -243,7 +280,7 @@ export default function NewNichePage() {
                     <input
                       type="number"
                       value={rubric.min_value}
-                      onChange={(e) => updateRubric(index, "min_value", parseInt(e.target.value))}
+                      onChange={(e) => updateRubric(index, "min_value", parseInt(e.target.value, 10))}
                       disabled={loading}
                     />
                   </div>
@@ -252,7 +289,7 @@ export default function NewNichePage() {
                     <input
                       type="number"
                       value={rubric.max_value}
-                      onChange={(e) => updateRubric(index, "max_value", parseInt(e.target.value))}
+                      onChange={(e) => updateRubric(index, "max_value", parseInt(e.target.value, 10))}
                       disabled={loading}
                     />
                   </div>
@@ -262,7 +299,6 @@ export default function NewNichePage() {
           </div>
         </div>
 
-        {/* Trusted Sources */}
         <div className="card">
           <div className="flex justify-between items-center mb-4">
             <h2 className="text-lg font-semibold">Trusted Sources</h2>
@@ -270,9 +306,6 @@ export default function NewNichePage() {
               + Add Source
             </button>
           </div>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
-            Domains that AI will prioritize when researching products in this niche.
-          </p>
           {trustedSources.length === 0 ? (
             <p className="text-gray-400 dark:text-gray-500 text-sm">No trusted sources configured.</p>
           ) : (
@@ -290,9 +323,8 @@ export default function NewNichePage() {
                   <input
                     type="number"
                     value={source.priority}
-                    onChange={(e) => updateSource(index, "priority", parseInt(e.target.value))}
+                    onChange={(e) => updateSource(index, "priority", parseInt(e.target.value, 10))}
                     className="w-20"
-                    placeholder="Priority"
                     disabled={loading}
                   />
                   <button
@@ -310,7 +342,6 @@ export default function NewNichePage() {
           )}
         </div>
 
-        {/* Submit */}
         <div className="flex justify-end space-x-4">
           <button
             type="button"

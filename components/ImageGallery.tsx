@@ -12,66 +12,91 @@ export interface ProductImage {
 interface ImageGalleryProps {
   images: ProductImage[];
   onImagesChange: (images: ProductImage[]) => void;
+  folder?: string;
+  namePrefix?: string;
   disabled?: boolean;
 }
 
-export function ImageGallery({ images, onImagesChange, disabled }: ImageGalleryProps) {
+export function ImageGallery({
+  images,
+  onImagesChange,
+  folder = "axiomatiq-products",
+  namePrefix,
+  disabled,
+}: ImageGalleryProps) {
   const [urlInput, setUrlInput] = useState("");
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const uploadFiles = useCallback(async (files: File[]) => {
-    if (files.length === 0) return;
-    setUploading(true);
-    setError(null);
+  const uploadFiles = useCallback(
+    async (files: File[]) => {
+      if (files.length === 0) return;
+      setUploading(true);
+      setError(null);
 
-    try {
-      for (const file of files) {
-        const formData = new FormData();
-        formData.append("file", file);
+      // Accumulate locally so uploading multiple files never overwrites previous uploads
+      let current = [...images];
+      const failed: string[] = [];
 
-        const response = await fetch("/api/cloudinary/upload", {
-          method: "POST",
-          body: formData,
-        });
+      try {
+        for (const file of files) {
+          const formData = new FormData();
+          formData.append("file", file);
+          formData.append("folder", folder);
 
-        if (!response.ok) {
-          const data = await response.json();
-          throw new Error(data.error || "Failed to upload image");
+          const response = await fetch("/api/cloudinary/upload", {
+            method: "POST",
+            body: formData,
+          });
+
+          if (!response.ok) {
+            const data = await response.json().catch(() => ({}));
+            failed.push(`${file.name}: ${data.error || "upload failed"}`);
+            continue;
+          }
+
+          const result = await response.json();
+          const newImage: ProductImage = {
+            url: result.url,
+            publicId: result.publicId || "",
+            sort_order: current.length,
+          };
+          current = [...current, newImage];
+          onImagesChange(current);
         }
 
-        const result = await response.json();
-        const newImage: ProductImage = {
-          url: result.url,
-          publicId: result.publicId || "",
-          sort_order: images.length,
-        };
-        // Update images incrementally so each new image appends
-        onImagesChange([...images, newImage]);
+        if (failed.length > 0) {
+          setError(`Some uploads failed: ${failed.join("; ")}`);
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Upload failed");
+      } finally {
+        setUploading(false);
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Upload failed");
-    } finally {
-      setUploading(false);
-    }
-  }, [images, onImagesChange]);
+    },
+    [images, folder, onImagesChange]
+  );
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     uploadFiles(files);
-    // Reset input so the same file can be re-selected
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
-  const handleDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setDragOver(false);
-    const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith("image/"));
-    uploadFiles(files);
-  }, [uploadFiles]);
+  const handleDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setDragOver(false);
+      const files = Array.from(e.dataTransfer.files).filter((f) =>
+        f.type.startsWith("image/")
+      );
+      uploadFiles(files);
+    },
+    [uploadFiles]
+  );
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -86,7 +111,10 @@ export function ImageGallery({ images, onImagesChange, disabled }: ImageGalleryP
   };
 
   const handleFetchUrls = async () => {
-    const urls = urlInput.split("\n").map(u => u.trim()).filter(Boolean);
+    const urls = urlInput
+      .split("\n")
+      .map((u) => u.trim())
+      .filter(Boolean);
     if (urls.length === 0) return;
 
     setUploading(true);
@@ -96,25 +124,37 @@ export function ImageGallery({ images, onImagesChange, disabled }: ImageGalleryP
       const response = await fetch("/api/images/fetch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ urls }),
+        body: JSON.stringify({ urls, folder, namePrefix }),
       });
 
+      const data = await response.json();
       if (!response.ok) {
-        const data = await response.json();
         throw new Error(data.error || "Failed to fetch images");
       }
 
-      const { results } = await response.json();
-      const newImages: ProductImage[] = results.map(
-        (r: { url: string; publicId: string }, i: number) => ({
-          url: r.url,
-          publicId: r.publicId,
-          sort_order: images.length + i,
-        })
-      );
+      const results = Array.isArray(data.results) ? data.results : [];
+      const fetchErrors = Array.isArray(data.errors) ? data.errors : [];
 
-      onImagesChange([...images, ...newImages]);
-      setUrlInput("");
+      if (results.length > 0) {
+        const newImages: ProductImage[] = results.map(
+          (r: { url: string; publicId: string }, i: number) => ({
+            url: r.url,
+            publicId: r.publicId,
+            sort_order: images.length + i,
+          })
+        );
+        onImagesChange([...images, ...newImages]);
+      }
+
+      if (fetchErrors.length > 0) {
+        setError(
+          fetchErrors
+            .map((e: { url: string; error: string }) => `${e.url}: ${e.error}`)
+            .join(" | ")
+        );
+      } else {
+        setUrlInput("");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Fetch failed");
     } finally {
@@ -122,10 +162,21 @@ export function ImageGallery({ images, onImagesChange, disabled }: ImageGalleryP
     }
   };
 
-  const removeImage = (index: number) => {
-    const updated = images.filter((_, i) => i !== index)
+  const removeImage = async (index: number) => {
+    const target = images[index];
+    const updated = images
+      .filter((_, i) => i !== index)
       .map((img, i) => ({ ...img, sort_order: i }));
     onImagesChange(updated);
+
+    // Best-effort Cloudinary cleanup if we own the publicId
+    if (target?.publicId) {
+      fetch("/api/cloudinary/upload", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ publicId: target.publicId }),
+      }).catch(() => {});
+    }
   };
 
   const moveImage = (index: number, direction: -1 | 1) => {
@@ -142,9 +193,15 @@ export function ImageGallery({ images, onImagesChange, disabled }: ImageGalleryP
       {images.length > 0 && (
         <div className="flex flex-wrap gap-3">
           {images.map((img, index) => (
-            <div key={img.publicId || index} className="relative group">
+            <div key={img.publicId || `${img.url}-${index}`} className="relative group">
               <div className="relative w-24 h-24 bg-gray-100 dark:bg-gray-700 rounded-lg overflow-hidden">
-                <Image src={img.url} alt={`Image ${index + 1}`} fill className="object-cover" />
+                <Image
+                  src={img.url}
+                  alt={`Image ${index + 1}`}
+                  fill
+                  sizes="96px"
+                  className="object-contain"
+                />
                 {index === 0 && (
                   <span className="absolute top-1 left-1 bg-blue-600 text-white text-xs px-1 rounded">
                     Primary
@@ -153,19 +210,31 @@ export function ImageGallery({ images, onImagesChange, disabled }: ImageGalleryP
               </div>
               <div className="absolute -top-2 -right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                 {index > 0 && (
-                  <button type="button" onClick={() => moveImage(index, -1)}
-                    className="w-5 h-5 bg-gray-800 text-white rounded-full text-xs flex items-center justify-center">
+                  <button
+                    type="button"
+                    onClick={() => moveImage(index, -1)}
+                    aria-label="Move image left"
+                    className="w-5 h-5 bg-gray-800 text-white rounded-full text-xs flex items-center justify-center"
+                  >
                     &larr;
                   </button>
                 )}
                 {index < images.length - 1 && (
-                  <button type="button" onClick={() => moveImage(index, 1)}
-                    className="w-5 h-5 bg-gray-800 text-white rounded-full text-xs flex items-center justify-center">
+                  <button
+                    type="button"
+                    onClick={() => moveImage(index, 1)}
+                    aria-label="Move image right"
+                    className="w-5 h-5 bg-gray-800 text-white rounded-full text-xs flex items-center justify-center"
+                  >
                     &rarr;
                   </button>
                 )}
-                <button type="button" onClick={() => removeImage(index)}
-                  className="w-5 h-5 bg-red-600 text-white rounded-full text-xs flex items-center justify-center">
+                <button
+                  type="button"
+                  onClick={() => removeImage(index)}
+                  aria-label="Remove image"
+                  className="w-5 h-5 bg-red-600 text-white rounded-full text-xs flex items-center justify-center"
+                >
                   &times;
                 </button>
               </div>
@@ -195,7 +264,7 @@ export function ImageGallery({ images, onImagesChange, disabled }: ImageGalleryP
           className="hidden"
         />
         <p className="text-sm text-gray-500 dark:text-gray-400 mb-2">
-          Drag & drop images here, or
+          Drag &amp; drop images here, or
         </p>
         <button
           type="button"
@@ -206,14 +275,14 @@ export function ImageGallery({ images, onImagesChange, disabled }: ImageGalleryP
           {uploading ? "Uploading..." : "Choose Files"}
         </button>
         <p className="mt-2 text-xs text-gray-400 dark:text-gray-500">
-          PNG, JPG, WEBP up to 10MB
+          PNG, JPG, WEBP up to 10MB (uploads to Cloudinary folder: <code>{folder}</code>)
         </p>
       </div>
 
       {/* URL paste input */}
       <details className="group">
         <summary className="text-sm font-medium text-gray-600 dark:text-gray-400 cursor-pointer hover:text-gray-900 dark:hover:text-gray-200">
-          Or paste image URLs
+          Or paste HTTPS image URLs
         </summary>
         <div className="mt-2">
           <textarea

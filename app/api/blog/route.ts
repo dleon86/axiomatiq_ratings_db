@@ -11,7 +11,10 @@ export async function GET() {
 
   try {
     const posts = await sql`
-      SELECT * FROM blog_posts ORDER BY created_at DESC
+      SELECT bp.*, n.name as niche_name
+      FROM blog_posts bp
+      LEFT JOIN niches n ON bp.niche_id = n.id
+      ORDER BY bp.created_at DESC
     `;
     return NextResponse.json(posts);
   } catch (error) {
@@ -28,7 +31,21 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const { title, slug, content, excerpt, featured_image, status } = body;
+    const title = typeof body.title === "string" ? body.title.trim() : "";
+    const slug = typeof body.slug === "string" ? body.slug.trim() : "";
+    const content = typeof body.content === "string" ? body.content : "";
+    const excerpt = typeof body.excerpt === "string" && body.excerpt.trim() ? body.excerpt.trim() : null;
+    const featuredImage =
+      typeof body.featured_image === "string" && body.featured_image.trim()
+        ? body.featured_image.trim()
+        : null;
+    const affiliateLink =
+      typeof body.affiliate_link === "string" && body.affiliate_link.trim()
+        ? body.affiliate_link.trim()
+        : null;
+    const status = body.status === "published" ? "published" : "draft";
+    const nicheId = body.niche_id ? Number(body.niche_id) : null;
+    const publishedAt = status === "published" ? new Date().toISOString() : null;
 
     if (!title || !slug || !content) {
       return NextResponse.json(
@@ -38,20 +55,24 @@ export async function POST(request: NextRequest) {
     }
 
     const result = await sql`
-      INSERT INTO blog_posts (title, slug, content, excerpt, featured_image, status, published_at)
+      INSERT INTO blog_posts (
+        niche_id, title, slug, content, excerpt, featured_image, affiliate_link, status, published_at
+      )
       VALUES (
+        ${nicheId && Number.isInteger(nicheId) ? nicheId : null},
         ${title},
         ${slug},
         ${content},
-        ${excerpt || null},
-        ${featured_image || null},
-        ${status || 'draft'},
-        ${status === 'published' ? sql`NOW()` : null}
+        ${excerpt},
+        ${featuredImage},
+        ${affiliateLink},
+        ${status},
+        ${publishedAt}
       )
       RETURNING id
     `;
 
-    return NextResponse.json({ id: result[0].id, success: true });
+    return NextResponse.json({ id: (result[0] as { id: number }).id, success: true });
   } catch (error) {
     console.error("Error creating blog post:", error);
     return NextResponse.json({ error: "Failed to create blog post" }, { status: 500 });

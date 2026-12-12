@@ -2,11 +2,13 @@ import type { NextAuthOptions } from "next-auth";
 import GoogleProvider from "next-auth/providers/google";
 import GitHubProvider from "next-auth/providers/github";
 
-// List of allowed admin email addresses
-const ALLOWED_EMAILS = [
-  process.env.ADMIN_EMAIL,
-  // Add more admin emails as needed
-].filter(Boolean);
+function getAllowedEmails(): string[] {
+  const raw = process.env.ADMIN_EMAIL || "";
+  return raw
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+}
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -17,6 +19,8 @@ export const authOptions: NextAuthOptions = {
     GitHubProvider({
       clientId: process.env.GITHUB_ID!,
       clientSecret: process.env.GITHUB_SECRET!,
+      // Required for GitHub RFC 9207 `iss` callback parameter with openid-client v5
+      issuer: "https://github.com/login/oauth",
     }),
   ],
   pages: {
@@ -25,12 +29,18 @@ export const authOptions: NextAuthOptions = {
   },
   callbacks: {
     async signIn({ user }) {
-      // If no allowed emails are configured, allow all (for initial setup)
-      if (ALLOWED_EMAILS.length === 0) {
-        return true;
+      const allowedEmails = getAllowedEmails();
+      // Fail closed: require ADMIN_EMAIL to be configured
+      if (allowedEmails.length === 0) {
+        console.error("ADMIN_EMAIL is not configured; denying sign-in.");
+        return false;
       }
-      // Check if user's email is in the allowed list
-      return ALLOWED_EMAILS.includes(user.email ?? "");
+      const userEmail = (user.email || "").trim().toLowerCase();
+      const allowed = Boolean(userEmail) && allowedEmails.includes(userEmail);
+      if (!allowed) {
+        console.warn(`Sign-in denied for email "${userEmail || "(none)"}"; not in ADMIN_EMAIL allowlist.`);
+      }
+      return allowed;
     },
     async session({ session, token }) {
       if (session.user) {
@@ -52,7 +62,6 @@ export const authOptions: NextAuthOptions = {
   secret: process.env.NEXTAUTH_SECRET,
 };
 
-// Type augmentation for session
 declare module "next-auth" {
   interface Session {
     user: {

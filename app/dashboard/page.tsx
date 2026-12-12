@@ -4,54 +4,101 @@ import Link from "next/link";
 import { authOptions } from "@/lib/auth";
 import { sql } from "@/lib/db";
 
+interface NicheHealth {
+  niche_id: number;
+  niche_name: string;
+  display_name: string | null;
+  total: number;
+  published: number;
+  drafts: number;
+  missing_image: number;
+  missing_link: number;
+}
+
 interface DashboardData {
-  productCounts: { niche_id: number; niche_name: string; display_name: string | null; count: number }[];
+  nicheHealth: NicheHealth[];
   totalProducts: number;
-  staleListings: { id: number; product_name: string; network_name: string; price_updated_at: Date | null }[];
-  recentProducts: { id: number; name: string; niche_name: string; created_at: Date }[];
+  totalDrafts: number;
+  staleListingCount: number;
+  staleListings: {
+    id: number;
+    product_id: number;
+    product_name: string;
+    network_name: string;
+    price_updated_at: Date | null;
+  }[];
+  recentProducts: { id: number; name: string; status: string; niche_name: string; created_at: Date }[];
   blogStats: { published: number; drafts: number };
 }
 
 async function getDashboardData(): Promise<DashboardData> {
-  const productCounts = await sql`
-    SELECT n.id as niche_id, n.name as niche_name, n.display_name, COUNT(p.id)::int as count
-    FROM niches n
-    LEFT JOIN products p ON n.id = p.niche_id
-    GROUP BY n.id, n.name, n.display_name
-    ORDER BY n.name
-  `;
+  const [nicheHealth, totals, staleCountRow, staleListings, recentProducts, blogStats] =
+    await Promise.all([
+      sql`
+        SELECT
+          n.id as niche_id,
+          n.name as niche_name,
+          n.display_name,
+          COUNT(p.id)::int as total,
+          COUNT(p.id) FILTER (WHERE p.status = 'published')::int as published,
+          COUNT(p.id) FILTER (WHERE p.status = 'draft')::int as drafts,
+          COUNT(p.id) FILTER (
+            WHERE (p.cloudinary_url IS NULL OR TRIM(p.cloudinary_url) = '')
+              AND (p.images IS NULL OR jsonb_array_length(p.images) = 0)
+          )::int as missing_image,
+          COUNT(p.id) FILTER (
+            WHERE NOT EXISTS (SELECT 1 FROM product_listings pl WHERE pl.product_id = p.id)
+          )::int as missing_link
+        FROM niches n
+        LEFT JOIN products p ON n.id = p.niche_id
+        GROUP BY n.id, n.name, n.display_name
+        ORDER BY n.name
+      `,
+      sql`
+        SELECT
+          COUNT(*)::int as total,
+          COUNT(*) FILTER (WHERE status = 'draft')::int as drafts
+        FROM products
+      `,
+      sql`
+        SELECT COUNT(*)::int as count
+        FROM product_listings pl
+        WHERE pl.price_updated_at < NOW() - INTERVAL '24 hours'
+           OR pl.price_updated_at IS NULL
+      `,
+      sql`
+        SELECT pl.id, pl.product_id, p.name as product_name, an.name as network_name, pl.price_updated_at
+        FROM product_listings pl
+        JOIN products p ON pl.product_id = p.id
+        JOIN affiliate_networks an ON pl.network_id = an.id
+        WHERE pl.price_updated_at < NOW() - INTERVAL '24 hours'
+           OR pl.price_updated_at IS NULL
+        ORDER BY pl.price_updated_at ASC NULLS FIRST
+        LIMIT 10
+      `,
+      sql`
+        SELECT p.id, p.name, p.status, n.name as niche_name, p.created_at
+        FROM products p
+        JOIN niches n ON p.niche_id = n.id
+        ORDER BY p.created_at DESC
+        LIMIT 6
+      `,
+      sql`
+        SELECT
+          COUNT(*) FILTER (WHERE status = 'published')::int as published,
+          COUNT(*) FILTER (WHERE status = 'draft')::int as drafts
+        FROM blog_posts
+      `,
+    ]);
 
-  const totalProducts = await sql`SELECT COUNT(*)::int as count FROM products`;
-
-  const staleListings = await sql`
-    SELECT pl.id, p.name as product_name, an.name as network_name, pl.price_updated_at
-    FROM product_listings pl
-    JOIN products p ON pl.product_id = p.id
-    JOIN affiliate_networks an ON pl.network_id = an.id
-    WHERE pl.price_updated_at < NOW() - INTERVAL '24 hours'
-       OR pl.price_updated_at IS NULL
-    ORDER BY pl.price_updated_at ASC NULLS FIRST
-    LIMIT 10
-  `;
-
-  const recentProducts = await sql`
-    SELECT p.id, p.name, n.name as niche_name, p.created_at
-    FROM products p
-    JOIN niches n ON p.niche_id = n.id
-    ORDER BY p.created_at DESC
-    LIMIT 5
-  `;
-
-  const blogStats = await sql`
-    SELECT
-      COUNT(*) FILTER (WHERE status = 'published')::int as published,
-      COUNT(*) FILTER (WHERE status = 'draft')::int as drafts
-    FROM blog_posts
-  `;
+  const totalRow = (totals[0] as { total: number; drafts: number }) || { total: 0, drafts: 0 };
+  const staleCount = ((staleCountRow[0] as { count: number }) || { count: 0 }).count;
 
   return {
-    productCounts: productCounts as DashboardData["productCounts"],
-    totalProducts: (totalProducts[0] as { count: number }).count,
+    nicheHealth: nicheHealth as NicheHealth[],
+    totalProducts: totalRow.total,
+    totalDrafts: totalRow.drafts,
+    staleListingCount: staleCount,
     staleListings: staleListings as DashboardData["staleListings"],
     recentProducts: recentProducts as DashboardData["recentProducts"],
     blogStats: (blogStats[0] as DashboardData["blogStats"]) || { published: 0, drafts: 0 },
@@ -68,78 +115,144 @@ export default async function DashboardPage() {
 
   return (
     <div className="space-y-8">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-wrap justify-between items-center gap-3">
         <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Dashboard</h1>
-        <Link href="/products/new" className="btn btn-primary">
-          + Add Product
-        </Link>
+        <div className="flex gap-3">
+          <Link href="/products/discover" className="btn btn-secondary">
+            Discover
+          </Link>
+          <Link href="/audit" className="btn btn-secondary">
+            Content Audit
+          </Link>
+          <Link href="/products/new" className="btn btn-primary">
+            + Add Product
+          </Link>
+        </div>
       </div>
 
       {/* Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <div className="card">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <Link href="/products" className="card hover:shadow-md transition-shadow">
           <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">
             Total Products
           </h3>
           <p className="mt-2 text-3xl font-bold text-gray-900 dark:text-white">
             {data.totalProducts}
           </p>
-        </div>
+        </Link>
 
-        <div className="card">
+        <Link href="/products?status=draft" className="card hover:shadow-md transition-shadow">
           <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">
-            Niches
+            Drafts Pending
           </h3>
-          <p className="mt-2 text-3xl font-bold text-gray-900 dark:text-white">
-            {data.productCounts.length}
+          <p className={`mt-2 text-3xl font-bold ${
+            data.totalDrafts > 0
+              ? "text-yellow-600 dark:text-yellow-400"
+              : "text-green-600 dark:text-green-400"
+          }`}>
+            {data.totalDrafts}
           </p>
-        </div>
+        </Link>
 
-        <div className="card">
+        <Link href="/blog" className="card hover:shadow-md transition-shadow">
           <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">
             Published Posts
           </h3>
           <p className="mt-2 text-3xl font-bold text-gray-900 dark:text-white">
             {data.blogStats.published}
+            {data.blogStats.drafts > 0 && (
+              <span className="text-sm font-normal text-gray-500 ml-2">
+                ({data.blogStats.drafts} draft)
+              </span>
+            )}
           </p>
-        </div>
+        </Link>
 
         <div className="card">
           <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">
-            Stale Prices
+            Stale Prices (&gt;24h)
           </h3>
-          <p className={`mt-2 text-3xl font-bold ${
-            data.staleListings.length > 0
-              ? "text-amber-600 dark:text-amber-400"
-              : "text-green-600 dark:text-green-400"
-          }`}>
-            {data.staleListings.length}
+          <p
+            className={`mt-2 text-3xl font-bold ${
+              data.staleListingCount > 0
+                ? "text-amber-600 dark:text-amber-400"
+                : "text-green-600 dark:text-green-400"
+            }`}
+          >
+            {data.staleListingCount}
           </p>
         </div>
       </div>
 
-      {/* Products by Niche */}
+      {/* Catalog Health by Niche */}
       <div className="card">
-        <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-          Products by Niche
-        </h2>
-        {data.productCounts.length === 0 ? (
+        <div className="flex justify-between items-center mb-4">
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+            Catalog Health by Vertical
+          </h2>
+          <Link href="/niches" className="text-sm text-blue-600 dark:text-blue-400 hover:underline">
+            Manage niches
+          </Link>
+        </div>
+        {data.nicheHealth.length === 0 ? (
           <p className="text-gray-500 dark:text-gray-400">No niches configured yet.</p>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {data.productCounts.map((niche) => (
-              <Link
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {data.nicheHealth.map((niche) => (
+              <div
                 key={niche.niche_id}
-                href={`/products?niche=${niche.niche_id}`}
-                className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-700 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
+                className="p-4 bg-gray-50 dark:bg-gray-700/60 rounded-lg border border-gray-200 dark:border-gray-600 space-y-3"
               >
-                <span className="font-medium text-gray-900 dark:text-white">
-                  {niche.display_name || niche.niche_name}
-                </span>
-                <span className="text-2xl font-bold text-blue-600 dark:text-blue-400">
-                  {niche.count}
-                </span>
-              </Link>
+                <div className="flex items-center justify-between">
+                  <Link
+                    href={`/products?niche=${niche.niche_id}`}
+                    className="font-semibold text-gray-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400"
+                  >
+                    {niche.display_name || niche.niche_name}
+                  </Link>
+                  <span className="text-2xl font-bold text-blue-600 dark:text-blue-400">
+                    {niche.total}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                  <Link
+                    href={`/products?niche=${niche.niche_id}&status=published`}
+                    className="p-2 rounded bg-white dark:bg-gray-800 text-center"
+                  >
+                    <div className="font-bold text-green-600 dark:text-green-400">
+                      {niche.published}
+                    </div>
+                    <div className="text-gray-500">Published</div>
+                  </Link>
+                  <Link
+                    href={`/products?niche=${niche.niche_id}&status=draft`}
+                    className="p-2 rounded bg-white dark:bg-gray-800 text-center"
+                  >
+                    <div className="font-bold text-yellow-600 dark:text-yellow-400">
+                      {niche.drafts}
+                    </div>
+                    <div className="text-gray-500">Drafts</div>
+                  </Link>
+                  <Link
+                    href={`/products?niche=${niche.niche_id}`}
+                    className="p-2 rounded bg-white dark:bg-gray-800 text-center"
+                  >
+                    <div className={`font-bold ${niche.missing_image > 0 ? "text-red-600 dark:text-red-400" : "text-gray-700 dark:text-gray-300"}`}>
+                      {niche.missing_image}
+                    </div>
+                    <div className="text-gray-500">No Image</div>
+                  </Link>
+                  <Link
+                    href={`/products?niche=${niche.niche_id}`}
+                    className="p-2 rounded bg-white dark:bg-gray-800 text-center"
+                  >
+                    <div className={`font-bold ${niche.missing_link > 0 ? "text-amber-600 dark:text-amber-400" : "text-gray-700 dark:text-gray-300"}`}>
+                      {niche.missing_link}
+                    </div>
+                    <div className="text-gray-500">No Link</div>
+                  </Link>
+                </div>
+              </div>
             ))}
           </div>
         )}
@@ -167,8 +280,13 @@ export default async function DashboardPage() {
                     className="flex justify-between items-center p-3 bg-gray-50 dark:bg-gray-700 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
                   >
                     <div>
-                      <p className="font-medium text-gray-900 dark:text-white">
+                      <p className="font-medium text-gray-900 dark:text-white flex items-center gap-2">
                         {product.name}
+                        {product.status === "draft" && (
+                          <span className="text-xs px-1.5 py-0.5 rounded bg-yellow-100 dark:bg-yellow-900/40 text-yellow-700 dark:text-yellow-300">
+                            Draft
+                          </span>
+                        )}
                       </p>
                       <p className="text-sm text-gray-500 dark:text-gray-400">
                         {product.niche_name}
@@ -184,11 +302,18 @@ export default async function DashboardPage() {
           )}
         </div>
 
-        {/* Stale Price Alerts */}
+        {/* Stale Price Alerts (Clickable!) */}
         <div className="card">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-            Stale Price Alerts
-          </h2>
+          <div className="flex justify-between items-center mb-4">
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+              Stale Price Alerts
+            </h2>
+            {data.staleListingCount > 10 && (
+              <span className="text-xs text-gray-500 dark:text-gray-400">
+                Showing oldest 10 of {data.staleListingCount}
+              </span>
+            )}
+          </div>
           {data.staleListings.length === 0 ? (
             <div className="flex items-center text-green-600 dark:text-green-400">
               <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -199,23 +324,25 @@ export default async function DashboardPage() {
           ) : (
             <ul className="space-y-3">
               {data.staleListings.map((listing) => (
-                <li
-                  key={listing.id}
-                  className="flex justify-between items-center p-3 bg-amber-50 dark:bg-amber-900/20 rounded-lg"
-                >
-                  <div>
-                    <p className="font-medium text-gray-900 dark:text-white">
-                      {listing.product_name}
-                    </p>
-                    <p className="text-sm text-gray-500 dark:text-gray-400">
-                      {listing.network_name}
-                    </p>
-                  </div>
-                  <span className="text-xs text-amber-600 dark:text-amber-400">
-                    {listing.price_updated_at
-                      ? new Date(listing.price_updated_at).toLocaleDateString()
-                      : "Never updated"}
-                  </span>
+                <li key={listing.id}>
+                  <Link
+                    href={`/products/${listing.product_id}`}
+                    className="flex justify-between items-center p-3 bg-amber-50 dark:bg-amber-900/20 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-900/30 transition-colors"
+                  >
+                    <div>
+                      <p className="font-medium text-gray-900 dark:text-white">
+                        {listing.product_name}
+                      </p>
+                      <p className="text-sm text-gray-500 dark:text-gray-400">
+                        {listing.network_name}
+                      </p>
+                    </div>
+                    <span className="text-xs text-amber-600 dark:text-amber-400">
+                      {listing.price_updated_at
+                        ? new Date(listing.price_updated_at).toLocaleDateString()
+                        : "Never updated"}
+                    </span>
+                  </Link>
                 </li>
               ))}
             </ul>

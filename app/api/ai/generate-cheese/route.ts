@@ -1,56 +1,80 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { anthropic } from '@/lib/anthropic';
-import type { CheeseGenerationInput, CheeseGenerationOutput } from '@/lib/ai-types';
+import { NextRequest, NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
+import { sql, getRubricsForNiche } from "@/lib/db";
+import { generateNicheContent, formatAiError } from "@/lib/anthropic";
 
 export async function POST(request: NextRequest) {
-  const body = await request.json() as CheeseGenerationInput;
-  const { name, type, origin } = body;
-
-  if (!name) {
-    return NextResponse.json({ error: 'name is required' }, { status: 400 });
+  const session = await getServerSession(authOptions);
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const typeStr = Array.isArray(type) ? type.join(', ') : (type ?? 'Unknown');
-  const originStr = origin ?? 'Unknown';
-
-  const prompt = `You are an expert cheesemonger and food writer. Generate authoritative, engaging content for the following cheese.
-
-Cheese: ${name}
-Type: ${typeStr}
-Origin: ${originStr}
-
-Respond with ONLY a JSON object matching this exact schema (no markdown, no explanation):
-{
-  "tasting_notes": "2-3 sentences describing flavor, texture, aroma. Be specific and evocative.",
-  "pairing_suggestions": "2-3 sentences covering wine, beer, and food pairings. Be specific with varietals and complementary foods.",
-  "ratings": {
-    "flavor_intensity": <integer 1-10>,
-    "complexity": <integer 1-10>,
-    "creaminess": <integer 1-10>,
-    "overall_rating": <integer 1-10>
-  }
-}`;
-
-  const message = await anthropic.messages.create({
-    model: 'claude-sonnet-4-6',
-    max_tokens: 1024,
-    messages: [{ role: 'user', content: prompt }],
-  });
-
-  const textContent = message.content.find(c => c.type === 'text');
-  if (!textContent || textContent.type !== 'text') {
-    return NextResponse.json({ error: 'No text response from Claude' }, { status: 500 });
-  }
-
-  let generated: CheeseGenerationOutput;
   try {
-    generated = JSON.parse(textContent.text) as CheeseGenerationOutput;
-  } catch {
+    const body = await request.json();
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    const type = Array.isArray(body.type)
+      ? body.type.map(String).filter(Boolean)
+      : typeof body.type === "string" && body.type.trim()
+      ? [body.type.trim()]
+      : [];
+    const origin = typeof body.origin === "string" && body.origin.trim() ? body.origin.trim() : null;
+    const nicheId = body.nicheId ? Number(body.nicheId) : null;
+
+    if (!name) {
+      return NextResponse.json({ error: "name is required" }, { status: 400 });
+    }
+
+    const nicheRows = nicheId && Number.isInteger(nicheId) && nicheId > 0
+      ? await sql`
+          SELECT id, name, slug, description_prompt, pairing_prompt
+          FROM niches WHERE id = ${nicheId} LIMIT 1
+        `
+      : await sql`
+          SELECT id, name, slug, description_prompt, pairing_prompt
+          FROM niches WHERE slug = 'cheese' LIMIT 1
+        `;
+
+    if (nicheRows.length === 0) {
+      return NextResponse.json({ error: "Niche not found" }, { status: 404 });
+    }
+
+    const niche = nicheRows[0] as {
+      id: number;
+      name: string;
+      slug: string;
+      description_prompt: string | null;
+      pairing_prompt: string | null;
+    };
+
+    const rubrics = await getRubricsForNiche(niche.id);
+    if (rubrics.length === 0) {
+      return NextResponse.json({ error: "No rating rubrics configured for this niche" }, { status: 400 });
+    }
+
+    const generated = await generateNicheContent({
+      name,
+      type,
+      origin,
+      nicheName: niche.name,
+      nicheSlug: niche.slug,
+      descriptionPrompt: niche.description_prompt,
+      pairingPrompt: niche.pairing_prompt,
+      rubrics: rubrics.map((r) => ({
+        metric_key: r.metric_key,
+        display_name: r.display_name,
+        description: r.description,
+        min_value: r.min_value,
+        max_value: r.max_value,
+      })),
+    });
+
+    return NextResponse.json(generated);
+  } catch (error) {
+    console.error("AI content generation error:", error);
     return NextResponse.json(
-      { error: 'Failed to parse Claude response as JSON', raw: textContent.text },
+      { error: formatAiError(error, "Failed to generate content") },
       { status: 500 }
     );
   }
-
-  return NextResponse.json(generated);
 }
