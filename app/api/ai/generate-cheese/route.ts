@@ -4,6 +4,8 @@ import { authOptions } from "@/lib/auth";
 import { sql, getRubricsForNiche } from "@/lib/db";
 import { generateNicheContent, formatAiError } from "@/lib/anthropic";
 
+export const maxDuration = 60;
+
 export async function POST(request: NextRequest) {
   const session = await getServerSession(authOptions);
   if (!session) {

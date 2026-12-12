@@ -6,6 +6,8 @@ import { discoverProductsForNiche, formatAiError } from "@/lib/anthropic";
 import { searchAmazon } from "@/lib/tavily";
 import { buildAmazonSearchUrl } from "@/lib/amazon";
 
+export const maxDuration = 60;
+
 export async function POST(request: NextRequest) {
   const session = await getServerSession(authOptions);
   if (!session) {

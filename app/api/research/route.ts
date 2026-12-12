@@ -5,6 +5,8 @@ import { getRubricsForNiche, getTrustedSourcesForNiche, sql } from "@/lib/db";
 import { researchAndRateProduct } from "@/lib/research";
 import { formatAiError } from "@/lib/anthropic";
 
+export const maxDuration = 60;
+
 export async function POST(request: NextRequest) {
   const session = await getServerSession(authOptions);
   if (!session) {
