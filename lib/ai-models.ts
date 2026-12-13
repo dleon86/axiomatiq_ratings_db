@@ -15,7 +15,7 @@ export interface CuratedAiModel {
   /** Exact model identifier sent to the provider API */
   apiModelId: string;
   /** Model creator / lab */
-  lab: "Anthropic" | "Google" | "OpenAI" | "DeepSeek" | "Meta";
+  lab: string;
   name: string;
   /** USD per 1M input tokens */
   inputPricePer1M: number;
@@ -36,6 +36,21 @@ export interface ResolvedAiModel extends CuratedAiModel {
   estimatedCostPerItem: number;
   pricingSource: "live" | "curated";
   taskCompatibility: TaskCompatibilityInfo;
+  isCustom?: boolean;
+  hidden?: boolean;
+}
+
+export interface LiveCatalogModel {
+  id: string;
+  provider: AiProviderKey;
+  apiModelId: string;
+  lab: string;
+  name: string;
+  inputPricePer1M: number;
+  outputPricePer1M: number;
+  contextWindow: string;
+  description?: string;
+  inCuratedList: boolean;
 }
 
 /** Typical token budgets per workflow call (used for per-item cost estimates) */
@@ -75,6 +90,46 @@ export const CURATED_AI_MODELS: CuratedAiModel[] = [
   // =========================================================================
   // GOOGLE GEMINI (DIRECT API — GEMINI_API_KEY)
   // =========================================================================
+  {
+    id: "gemini:gemini-4-hydrogen",
+    provider: "gemini",
+    apiModelId: "gemini-4-hydrogen",
+    lab: "Google",
+    name: "Gemini 4 Hydrogen",
+    inputPricePer1M: 1.5,
+    outputPricePer1M: 7.5,
+    contextWindow: "1M",
+    speed: "fast",
+    tooltip:
+      "Fast, capable Gemini 4 generation model on Google Direct. Strong balance of speed, deep product knowledge, and clean JSON synthesis.",
+    strengths: ["Gemini 4 generation", "Native JSON mode", "1M context", "Great research & prose"],
+    supportsJsonMode: true,
+    tasks: {
+      discover: { status: "recommended", rank: 2, note: "Fresh Gemini 4 catalog knowledge with fast JSON output." },
+      research: { status: "recommended", rank: 1, note: "Strong Gemini 4 synthesis across Tavily sources." },
+      audit: { status: "recommended", rank: 2, note: "Crisp, nuanced product descriptions." },
+    },
+  },
+  {
+    id: "gemini:gemini-4-neon",
+    provider: "gemini",
+    apiModelId: "gemini-4-neon",
+    lab: "Google",
+    name: "Gemini 4 Neon",
+    inputPricePer1M: 3.0,
+    outputPricePer1M: 15.0,
+    contextWindow: "1M",
+    speed: "moderate",
+    tooltip:
+      "High-capability Gemini 4 tier on Google Direct. Great for authoritative editorial reviews and weighing subtle reviewer disagreements.",
+    strengths: ["Flagship Gemini 4 prose", "Deep synthesis", "1M context"],
+    supportsJsonMode: true,
+    tasks: {
+      discover: { status: "compatible", rank: 5, note: "Great quality; Flash-Lite or Hydrogen are faster/cheaper for lists." },
+      research: { status: "recommended", rank: 2, note: "Top-tier Gemini 4 scoring accuracy." },
+      audit: { status: "recommended", rank: 1, note: "Flagship Gemini 4 editorial quality." },
+    },
+  },
   {
     id: "gemini:gemini-3.5-flash-lite",
     provider: "gemini",
@@ -180,6 +235,46 @@ export const CURATED_AI_MODELS: CuratedAiModel[] = [
   // ANTHROPIC (DIRECT API — ANTHROPIC_API_KEY)
   // =========================================================================
   {
+    id: "anthropic:claude-haiku-5-5",
+    provider: "anthropic",
+    apiModelId: "claude-haiku-5-5",
+    lab: "Anthropic",
+    name: "Claude Haiku 5.5",
+    inputPricePer1M: 0.1,
+    outputPricePer1M: 0.5,
+    contextWindow: "1M",
+    speed: "very-fast",
+    tooltip:
+      "Next-gen Anthropic Haiku directly from Anthropic API—ultra-low cost ($0.10/$0.50), 1M context, and crisp JSON discipline.",
+    strengths: ["Ultra-low cost ($0.10/$0.50)", "1M context", "Very fast batch drafts"],
+    supportsJsonMode: false,
+    tasks: {
+      discover: { status: "recommended", rank: 1, note: "Fast, ultra-affordable Claude discovery directly from Anthropic." },
+      research: { status: "recommended", rank: 2, note: "Great speed & low cost for scaling Tavily drafts." },
+      audit: { status: "compatible", rank: 4 },
+    },
+  },
+  {
+    id: "anthropic:claude-sonnet-5-5",
+    provider: "anthropic",
+    apiModelId: "claude-sonnet-5-5",
+    lab: "Anthropic",
+    name: "Claude Sonnet 5.5",
+    inputPricePer1M: 2.0,
+    outputPricePer1M: 10.0,
+    contextWindow: "1M",
+    speed: "fast",
+    tooltip:
+      "Latest Claude Sonnet directly from Anthropic (1M context & cheaper than 4.6). Gold standard for culinary/blade prose and calibrated rubric scores.",
+    strengths: ["Best editorial voice", "1M context", "Cheaper than 4.6"],
+    supportsJsonMode: false,
+    tasks: {
+      discover: { status: "compatible", rank: 4 },
+      research: { status: "recommended", rank: 1, note: "Top accuracy synthesizing Tavily reviews into calibrated scores." },
+      audit: { status: "recommended", rank: 1, note: "Best culinary & craftsmanship prose quality." },
+    },
+  },
+  {
     id: "anthropic:claude-sonnet-4-6",
     provider: "anthropic",
     apiModelId: "claude-sonnet-4-6",
@@ -281,6 +376,46 @@ export const CURATED_AI_MODELS: CuratedAiModel[] = [
       discover: { status: "compatible", rank: 4 },
       research: { status: "recommended", rank: 1, note: "Best overall OpenRouter accuracy for Tavily synthesis & scoring." },
       audit: { status: "recommended", rank: 1, note: "Flagship writing quality for TasteMongers & EdgeMongers." },
+    },
+  },
+  {
+    id: "openrouter:google/gemini-4-hydrogen",
+    provider: "openrouter",
+    apiModelId: "google/gemini-4-hydrogen",
+    lab: "Google",
+    name: "Gemini 4 Hydrogen",
+    inputPricePer1M: 1.5,
+    outputPricePer1M: 7.5,
+    contextWindow: "1M",
+    speed: "fast",
+    tooltip:
+      "Gemini 4 Hydrogen routed via OpenRouter. Strong next-gen product synthesis and crisp structured JSON.",
+    strengths: ["Gemini 4 generation", "1M context", "Strict JSON mode"],
+    supportsJsonMode: true,
+    tasks: {
+      discover: { status: "compatible", rank: 3 },
+      research: { status: "recommended", rank: 2, note: "Strong Gemini 4 synthesis over Tavily results." },
+      audit: { status: "recommended", rank: 2 },
+    },
+  },
+  {
+    id: "openrouter:google/gemini-4-neon",
+    provider: "openrouter",
+    apiModelId: "google/gemini-4-neon",
+    lab: "Google",
+    name: "Gemini 4 Neon",
+    inputPricePer1M: 3.0,
+    outputPricePer1M: 15.0,
+    contextWindow: "1M",
+    speed: "moderate",
+    tooltip:
+      "Flagship Gemini 4 Neon via OpenRouter for rich editorial copy and nuanced comparisons.",
+    strengths: ["Flagship Gemini 4", "1M context", "Strong prose"],
+    supportsJsonMode: true,
+    tasks: {
+      discover: { status: "compatible", rank: 5 },
+      research: { status: "compatible", rank: 3 },
+      audit: { status: "recommended", rank: 1, note: "Top Gemini 4 writing tier." },
     },
   },
   {
@@ -604,40 +739,249 @@ async function getOpenRouterLivePrices(): Promise<Map<string, LivePriceEntry>> {
   return prices;
 }
 
-export async function getResolvedModelsForTask(task: AiTaskKey): Promise<{
+import type { AiModelPreferences, CustomPinnedModel } from "./ai-preferences";
+
+function customToCurated(c: CustomPinnedModel): CuratedAiModel {
+  const lower = `${c.apiModelId} ${c.name}`.toLowerCase();
+  const isImageOrAudioOnly =
+    /\b(tts|transcribe|image|lyria|robotics|embed|whisper|dall-e|flux)\b/.test(lower);
+  const compatStatus: ModelCompatibility = isImageOrAudioOnly ? "incompatible" : "compatible";
+  const compatNote = isImageOrAudioOnly
+    ? "Appears to be an image/audio/specialized model and may not return valid JSON text."
+    : "Custom pinned model from live provider catalog.";
+
+  return {
+    id: c.id,
+    provider: c.provider,
+    apiModelId: c.apiModelId,
+    lab: c.lab || c.provider,
+    name: c.name,
+    inputPricePer1M: c.inputPricePer1M,
+    outputPricePer1M: c.outputPricePer1M,
+    contextWindow: c.contextWindow || "128K",
+    speed: "fast",
+    tooltip: c.tooltip || `Custom pinned model (${c.apiModelId})`,
+    strengths: ["Custom pinned"],
+    supportsJsonMode: c.provider !== "anthropic",
+    tasks: {
+      discover: { status: compatStatus, rank: isImageOrAudioOnly ? 98 : 15, note: compatNote },
+      research: { status: compatStatus, rank: isImageOrAudioOnly ? 98 : 15, note: compatNote },
+      audit: { status: compatStatus, rank: isImageOrAudioOnly ? 98 : 15, note: compatNote },
+    },
+  };
+}
+
+export async function getResolvedModelsForTask(
+  task: AiTaskKey,
+  options?: { preferences?: AiModelPreferences; includeHidden?: boolean }
+): Promise<{
   task: AiTaskKey;
   providers: Record<AiProviderKey, boolean>;
   defaultModelId: string;
   models: ResolvedAiModel[];
+  preferences: AiModelPreferences;
 }> {
   const providers = getConfiguredProviders();
   const livePrices = await getOpenRouterLivePrices();
+  const prefs = options?.preferences || { hiddenModelIds: [], customModels: [] };
+  const hiddenSet = new Set(prefs.hiddenModelIds);
 
-  const resolved: ResolvedAiModel[] = CURATED_AI_MODELS.map((m) => {
-    const live = m.provider === "openrouter" ? livePrices.get(m.apiModelId) : undefined;
-    const inputPricePer1M = live ? live.inputPricePer1M : m.inputPricePer1M;
-    const outputPricePer1M = live ? live.outputPricePer1M : m.outputPricePer1M;
-    const merged: CuratedAiModel = {
-      ...m,
-      inputPricePer1M,
-      outputPricePer1M,
-    };
+  const curatedIds = new Set(CURATED_AI_MODELS.map((m) => m.id));
+  const customModels = prefs.customModels
+    .filter((c) => !curatedIds.has(c.id))
+    .map((c) => ({ model: customToCurated(c), isCustom: true }));
 
-    return {
-      ...merged,
-      available: providers[m.provider],
-      estimatedCostPerItem: estimateTaskCostUsd(merged, task),
-      pricingSource: (live ? "live" : "curated") as "live" | "curated",
-      taskCompatibility: m.tasks[task],
-    };
-  }).sort((a, b) => a.taskCompatibility.rank - b.taskCompatibility.rank);
+  const combined: Array<{ model: CuratedAiModel; isCustom: boolean }> = [
+    ...CURATED_AI_MODELS.map((model) => ({ model, isCustom: false })),
+    ...customModels,
+  ];
 
-  const defaultModel = getDefaultModelForTask(task);
+  const resolvedAll: ResolvedAiModel[] = combined
+    .map(({ model: m, isCustom }) => {
+      const live = m.provider === "openrouter" ? livePrices.get(m.apiModelId) : undefined;
+      const inputPricePer1M = live ? live.inputPricePer1M : m.inputPricePer1M;
+      const outputPricePer1M = live ? live.outputPricePer1M : m.outputPricePer1M;
+      const merged: CuratedAiModel = {
+        ...m,
+        inputPricePer1M,
+        outputPricePer1M,
+      };
+
+      return {
+        ...merged,
+        available: providers[m.provider],
+        estimatedCostPerItem: estimateTaskCostUsd(merged, task),
+        pricingSource: (live ? "live" : "curated") as "live" | "curated",
+        taskCompatibility: m.tasks[task],
+        isCustom,
+        hidden: hiddenSet.has(m.id),
+      };
+    })
+    .sort((a, b) => a.taskCompatibility.rank - b.taskCompatibility.rank);
+
+  const visibleModels = options?.includeHidden
+    ? resolvedAll
+    : resolvedAll.filter((m) => !m.hidden);
+
+  const firstDefault =
+    visibleModels.find((m) => m.available && m.taskCompatibility.status !== "incompatible") ||
+    visibleModels[0] ||
+    resolvedAll[0];
 
   return {
     task,
     providers,
-    defaultModelId: defaultModel.id,
-    models: resolved,
+    defaultModelId: firstDefault?.id || getDefaultModelForTask(task).id,
+    models: visibleModels,
+    preferences: prefs,
   };
+}
+
+// =========================================================================
+// Live Multi-Provider Catalog Search (15m cache) for Model Curation Modal
+// =========================================================================
+let liveCatalogCache: { fetchedAt: number; items: LiveCatalogModel[] } | null = null;
+const LIVE_CATALOG_TTL_MS = 15 * 60 * 1000;
+
+function formatCtxWindow(tokens?: number): string {
+  if (!tokens || !Number.isFinite(tokens)) return "128K";
+  if (tokens >= 1_000_000) return `${Math.round((tokens / 1_000_000) * 10) / 10}M`;
+  return `${Math.round(tokens / 1000)}K`;
+}
+
+export async function searchLiveProviderCatalogs(params: {
+  query?: string;
+  provider?: AiProviderKey | "all";
+  limit?: number;
+}): Promise<LiveCatalogModel[]> {
+  if (!liveCatalogCache || Date.now() - liveCatalogCache.fetchedAt >= LIVE_CATALOG_TTL_MS) {
+    const curatedSet = new Set(CURATED_AI_MODELS.map((m) => m.id));
+    const items: LiveCatalogModel[] = [];
+
+    const [geminiRes, anthropicRes, openRouterRes] = await Promise.allSettled([
+      process.env.GEMINI_API_KEY?.trim()
+        ? fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", {
+            headers: { "x-goog-api-key": process.env.GEMINI_API_KEY.trim() },
+            signal: AbortSignal.timeout(6_000),
+          }).then((r) => (r.ok ? r.json() : null))
+        : Promise.resolve(null),
+      process.env.ANTHROPIC_API_KEY?.trim()
+        ? fetch("https://api.anthropic.com/v1/models?limit=100", {
+            headers: {
+              "x-api-key": process.env.ANTHROPIC_API_KEY.trim(),
+              "anthropic-version": "2023-06-01",
+            },
+            signal: AbortSignal.timeout(6_000),
+          }).then((r) => (r.ok ? r.json() : null))
+        : Promise.resolve(null),
+      fetch("https://openrouter.ai/api/v1/models", {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(6_000),
+      }).then((r) => (r.ok ? r.json() : null)),
+    ]);
+
+    // Build OpenRouter pricing map so Google/Anthropic direct entries can inherit known rates if missing
+    const orPriceMap = new Map<string, { inP: number; outP: number; ctx: string }>();
+    if (openRouterRes.status === "fulfilled" && openRouterRes.value?.data) {
+      for (const m of openRouterRes.value.data as Array<{
+        id?: string;
+        name?: string;
+        description?: string;
+        context_length?: number;
+        pricing?: { prompt?: string; completion?: string };
+      }>) {
+        if (!m?.id || m.id.includes(":batch")) continue;
+        const inP = Math.round(Number(m.pricing?.prompt || 0) * 1_000_000 * 1000) / 1000;
+        const outP = Math.round(Number(m.pricing?.completion || 0) * 1_000_000 * 1000) / 1000;
+        const ctx = formatCtxWindow(m.context_length);
+        orPriceMap.set(m.id, { inP, outP, ctx });
+        const labRaw = m.id.split("/")[0] || "OpenRouter";
+        const lab = labRaw.charAt(0).toUpperCase() + labRaw.slice(1);
+        const fullId = `openrouter:${m.id}`;
+        items.push({
+          id: fullId,
+          provider: "openrouter",
+          apiModelId: m.id,
+          lab,
+          name: (m.name || m.id).replace(/^[^:]+:\s*/, ""),
+          inputPricePer1M: Number.isFinite(inP) ? inP : 0,
+          outputPricePer1M: Number.isFinite(outP) ? outP : 0,
+          contextWindow: ctx,
+          description: m.description ? m.description.slice(0, 200) : undefined,
+          inCuratedList: curatedSet.has(fullId),
+        });
+      }
+    }
+
+    if (geminiRes.status === "fulfilled" && geminiRes.value?.models) {
+      for (const m of geminiRes.value.models as Array<{
+        name?: string;
+        displayName?: string;
+        description?: string;
+        inputTokenLimit?: number;
+        supportedGenerationMethods?: string[];
+      }>) {
+        if (!m?.name || !m.supportedGenerationMethods?.includes("generateContent")) continue;
+        const apiModelId = m.name.replace(/^models\//, "");
+        const fullId = `gemini:${apiModelId}`;
+        const matchedOr = orPriceMap.get(`google/${apiModelId}`);
+        items.push({
+          id: fullId,
+          provider: "gemini",
+          apiModelId,
+          lab: "Google",
+          name: m.displayName || apiModelId,
+          inputPricePer1M: matchedOr?.inP ?? 0,
+          outputPricePer1M: matchedOr?.outP ?? 0,
+          contextWindow: formatCtxWindow(m.inputTokenLimit),
+          description: m.description ? m.description.slice(0, 200) : undefined,
+          inCuratedList: curatedSet.has(fullId),
+        });
+      }
+    }
+
+    if (anthropicRes.status === "fulfilled" && anthropicRes.value?.data) {
+      for (const m of anthropicRes.value.data as Array<{
+        id?: string;
+        display_name?: string;
+      }>) {
+        if (!m?.id) continue;
+        const fullId = `anthropic:${m.id}`;
+        const orKey = `anthropic/${m.id.replace(/-(\d)-(\d)/, "-$1.$2")}`;
+        const matchedOr = orPriceMap.get(orKey) || orPriceMap.get(`anthropic/${m.id}`);
+        items.push({
+          id: fullId,
+          provider: "anthropic",
+          apiModelId: m.id,
+          lab: "Anthropic",
+          name: m.display_name || m.id,
+          inputPricePer1M: matchedOr?.inP ?? 0,
+          outputPricePer1M: matchedOr?.outP ?? 0,
+          contextWindow: matchedOr?.ctx || "200K",
+          inCuratedList: curatedSet.has(fullId),
+        });
+      }
+    }
+
+    liveCatalogCache = { fetchedAt: Date.now(), items };
+  }
+
+  const q = (params.query || "").trim().toLowerCase();
+  const providerFilter = params.provider && params.provider !== "all" ? params.provider : null;
+  const limit = Math.min(100, Math.max(10, params.limit ?? 60));
+
+  return liveCatalogCache.items
+    .filter((item) => {
+      if (providerFilter && item.provider !== providerFilter) return false;
+      if (!q) {
+        // When browsing without query, hide TTS/image/audio-only models to keep browse list tidy
+        if (/\b(tts|image|lyria|transcribe|robotics|computer-use)\b/i.test(item.apiModelId)) {
+          return false;
+        }
+        return true;
+      }
+      const hay = `${item.name} ${item.apiModelId} ${item.lab} ${item.provider}`.toLowerCase();
+      return q.split(/\s+/).every((part) => hay.includes(part));
+    })
+    .slice(0, limit);
 }

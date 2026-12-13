@@ -61,25 +61,44 @@ async function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function isAmazonImageHost(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return (
+      host.includes("media-amazon.com") ||
+      host.includes("ssl-images-amazon.com") ||
+      host.endsWith("amazon.com")
+    );
+  } catch {
+    return false;
+  }
+}
+
 function parseTavilyImages(
   rawImages: unknown,
-  source: "amazon" | "web"
+  defaultSource: "amazon" | "web"
 ): TavilyImageCandidate[] {
   if (!Array.isArray(rawImages)) return [];
   const out: TavilyImageCandidate[] = [];
   for (const item of rawImages) {
-    if (typeof item === "string" && item.startsWith("https://")) {
-      out.push({ url: item, source });
-    } else if (item && typeof item === "object") {
-      const obj = item as { url?: unknown; description?: unknown };
-      if (typeof obj.url === "string" && obj.url.startsWith("https://")) {
-        out.push({
-          url: obj.url,
-          description: typeof obj.description === "string" ? obj.description : undefined,
-          source,
-        });
-      }
-    }
+    const url =
+      typeof item === "string"
+        ? item
+        : item && typeof item === "object" && typeof (item as { url?: unknown }).url === "string"
+        ? ((item as { url: string }).url)
+        : "";
+    if (!url.startsWith("https://")) continue;
+
+    const description =
+      item && typeof item === "object" && typeof (item as { description?: unknown }).description === "string"
+        ? (item as { description: string }).description
+        : undefined;
+
+    // Only label an image "amazon" if it is actually hosted on Amazon's CDN
+    const source: "amazon" | "web" =
+      defaultSource === "amazon" && isAmazonImageHost(url) ? "amazon" : "web";
+
+    out.push({ url, description, source });
   }
   return out;
 }

@@ -39,7 +39,7 @@ function resolveModel(modelId: string | undefined, task: AiTaskKey): CuratedAiMo
     const found = findCuratedModel(modelId);
     if (found) return found;
 
-    // Support explicit custom OpenRouter/Gemini/Anthropic model IDs if ever passed
+    // Support explicit custom OpenRouter/Gemini/Anthropic model IDs pinned from live catalog
     if (modelId.startsWith("openrouter:")) {
       const apiModelId = modelId.slice("openrouter:".length);
       return {
@@ -48,6 +48,7 @@ function resolveModel(modelId: string | undefined, task: AiTaskKey): CuratedAiMo
         provider: "openrouter",
         apiModelId,
         name: apiModelId,
+        supportsJsonMode: false, // Safer default across arbitrary OpenRouter models
       };
     }
     if (modelId.startsWith("gemini:")) {
@@ -58,6 +59,7 @@ function resolveModel(modelId: string | undefined, task: AiTaskKey): CuratedAiMo
         provider: "gemini",
         apiModelId,
         name: apiModelId,
+        supportsJsonMode: true,
       };
     }
     if (modelId.startsWith("anthropic:")) {
@@ -68,6 +70,7 @@ function resolveModel(modelId: string | undefined, task: AiTaskKey): CuratedAiMo
         provider: "anthropic",
         apiModelId,
         name: apiModelId,
+        supportsJsonMode: false,
       };
     }
   }

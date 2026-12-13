@@ -47,6 +47,7 @@ export function ImageGallery({
   const [candidates, setCandidates] = useState<CandidateImage[]>([]);
   const [brokenUrls, setBrokenUrls] = useState<Set<string>>(new Set());
   const [selectedQueue, setSelectedQueue] = useState<string[]>([]);
+  const [expandedDescUrls, setExpandedDescUrls] = useState<Set<string>>(new Set());
   const [prependSelected, setPrependSelected] = useState(false);
   const [uploadingSelected, setUploadingSelected] = useState(false);
 
@@ -571,13 +572,11 @@ export function ImageGallery({
                   {visibleCandidates.map((candidate) => {
                     const queueIndex = selectedQueue.indexOf(candidate.url);
                     const isSelected = queueIndex >= 0;
+                    const isDescExpanded = expandedDescUrls.has(candidate.url);
 
                     return (
-                      <button
+                      <div
                         key={candidate.url}
-                        type="button"
-                        disabled={uploadingSelected}
-                        onClick={() => toggleCandidateInQueue(candidate.url)}
                         className={`relative rounded-lg border-2 overflow-hidden text-left transition-all flex flex-col bg-gray-50 dark:bg-gray-800 ${
                           isSelected
                             ? queueIndex === 0
@@ -586,7 +585,13 @@ export function ImageGallery({
                             : "border-gray-200 dark:border-gray-700 hover:border-blue-400"
                         }`}
                       >
-                        <div className="relative w-full aspect-square bg-white dark:bg-gray-900 flex items-center justify-center overflow-hidden">
+                        <button
+                          type="button"
+                          disabled={uploadingSelected}
+                          onClick={() => toggleCandidateInQueue(candidate.url)}
+                          title={candidate.description || productName || "Select image"}
+                          className="relative w-full aspect-square bg-white dark:bg-gray-900 flex items-center justify-center overflow-hidden focus:outline-none"
+                        >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={candidate.url}
@@ -623,14 +628,42 @@ export function ImageGallery({
                           ) : (
                             <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full border-2 border-white/80 bg-black/25" />
                           )}
-                        </div>
+                        </button>
 
                         {candidate.description && (
-                          <p className="p-2 text-[11px] text-gray-600 dark:text-gray-300 line-clamp-2">
-                            {candidate.description}
-                          </p>
+                          <div
+                            title={candidate.description}
+                            className="p-2 border-t border-gray-200/70 dark:border-gray-700/70 flex flex-col gap-1"
+                          >
+                            <p
+                              className={`text-[11px] text-gray-600 dark:text-gray-300 leading-snug ${
+                                isDescExpanded
+                                  ? "max-h-36 overflow-y-auto pr-1"
+                                  : "line-clamp-2"
+                              }`}
+                            >
+                              {candidate.description}
+                            </p>
+                            {candidate.description.length > 70 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setExpandedDescUrls((prev) => {
+                                    const next = new Set(prev);
+                                    if (next.has(candidate.url)) next.delete(candidate.url);
+                                    else next.add(candidate.url);
+                                    return next;
+                                  });
+                                }}
+                                className="self-start text-[10px] font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                              >
+                                {isDescExpanded ? "Show less" : "Read more"}
+                              </button>
+                            )}
+                          </div>
                         )}
-                      </button>
+                      </div>
                     );
                   })}
                 </div>

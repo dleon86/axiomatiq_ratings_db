@@ -88,6 +88,9 @@ function clampScore(value: unknown, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.round(num)));
 }
 
+const STYLE_GUIDANCE =
+  "Writing style rule: Write naturally like a human specialist. Seriously curtail em-dashes (—): avoid them whenever a comma, period, colon, or parentheses works, and use an em-dash only in the rare case where no other punctuation makes sense.";
+
 export async function analyzeProductResearch(
   productName: string,
   niche: string,
@@ -158,6 +161,8 @@ Also identify:
 1. Product type(s): ${typeHint} Return 1-3 types.
 2. Origin: country or region of origin.
 3. Retail listing_estimate: typical US USD price (number or null) and ${unitHint}. Prefer exact numbers found in the Amazon/research snippets above.
+
+${STYLE_GUIDANCE}
 
 Return ONLY valid JSON (no markdown, no code fences, no explanation):
 ${jsonSchema}`;
@@ -245,7 +250,8 @@ ${attributeGuidance}
 - origin: Country or region of origin
 - summary: One crisp sentence explaining why this product is notable
 
-Do not invent products — only suggest real products you are confident exist.
+Do not invent products. Only suggest real products you are confident exist.
+${STYLE_GUIDANCE}
 Return ONLY valid JSON (no markdown, no code fences, no explanation):
 {
   "suggestions": [
@@ -337,6 +343,8 @@ Origin: ${originStr}
 
 Rating Rubrics:
 ${rubricNotes}
+
+${STYLE_GUIDANCE}
 
 Respond with ONLY a valid JSON object matching this exact schema (no markdown, no code fences, no explanation):
 {

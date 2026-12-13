@@ -9,6 +9,57 @@ import { mergeListingEstimates } from "@/lib/listing-parser";
 
 export const maxDuration = 60;
 
+const GENERIC_CERT_TOKENS = new Set(["aoc", "aop", "dop", "igp", "pdo", "pgi"]);
+
+function normalizeProductNameForMatch(name: string): { full: string; tokens: string[] } {
+  const cleaned = name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/['’`]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+  const tokens = cleaned
+    .split(/\s+/)
+    .filter((t) => t.length > 0 && !GENERIC_CERT_TOKENS.has(t));
+
+  return { full: tokens.join(" "), tokens };
+}
+
+function findExistingProductMatch(suggestionName: string, existingNames: string[]): string | null {
+  const cand = normalizeProductNameForMatch(suggestionName);
+  if (!cand.full) return null;
+
+  for (const existing of existingNames) {
+    const ex = normalizeProductNameForMatch(existing);
+    if (!ex.full) continue;
+
+    // 1. Exact normalized name match (ignoring accents, punctuation, AOC/AOP/DOP)
+    if (cand.full === ex.full) {
+      return existing;
+    }
+
+    // 2. High symmetric token overlap ONLY when both names are multi-word
+    //    (prevents single-word "Gouda" from matching "Beemster XO Smoked Gouda")
+    if (cand.tokens.length >= 2 && ex.tokens.length >= 2) {
+      const candSet = new Set(cand.tokens);
+      const exSet = new Set(ex.tokens);
+      let intersection = 0;
+      for (const t of candSet) {
+        if (exSet.has(t)) intersection++;
+      }
+      const union = new Set([...candSet, ...exSet]).size;
+      const jaccard = union > 0 ? intersection / union : 0;
+      if (jaccard >= 0.8) {
+        return existing;
+      }
+    }
+  }
+
+  return null;
+}
+
 export async function POST(request: NextRequest) {
   const session = await getServerSession(authOptions);
   if (!session) {
@@ -41,7 +92,6 @@ export async function POST(request: NextRequest) {
       SELECT name FROM products WHERE niche_id = ${nicheId}
     `) as Array<{ name: string }>;
     const existingNames = existingRows.map((r) => r.name);
-    const existingNormalized = new Set(existingNames.map((n) => n.trim().toLowerCase()));
 
     const discovery = await discoverProductsForNiche({
       query,
@@ -70,13 +120,8 @@ export async function POST(request: NextRequest) {
               images: [],
             };
 
-      const normalized = s.name.trim().toLowerCase();
-      const alreadyInDb =
-        existingNormalized.has(normalized) ||
-        existingNames.some((existing) => {
-          const e = existing.trim().toLowerCase();
-          return e.includes(normalized) || normalized.includes(e);
-        });
+      const matchedExistingName = findExistingProductMatch(s.name, existingNames);
+      const alreadyInDb = Boolean(matchedExistingName);
 
       const listingPreview = mergeListingEstimates({
         amazonTitle: amazon.title,
@@ -95,6 +140,7 @@ export async function POST(request: NextRequest) {
         amazonImages: amazon.images || [],
         listingPreview,
         alreadyInDb,
+        matchedExistingName,
       };
     });
 

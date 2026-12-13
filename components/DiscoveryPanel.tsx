@@ -24,6 +24,7 @@ export interface DiscoverySuggestionItem {
   amazonImages?: TavilyImageCandidate[];
   listingPreview?: ListingEstimate;
   alreadyInDb?: boolean;
+  matchedExistingName?: string | null;
 }
 
 export interface BatchResearchItem {
@@ -280,8 +281,20 @@ export function DiscoveryPanel({ nicheId, nicheSlug, onBatchComplete }: Discover
                         {suggestion.name}
                       </span>
                       {suggestion.alreadyInDb && (
-                        <span className="text-xs px-2 py-0.5 rounded bg-yellow-100 dark:bg-yellow-900/40 text-yellow-800 dark:text-yellow-300 font-medium">
+                        <span
+                          title={
+                            suggestion.matchedExistingName
+                              ? `Matches existing product: ${suggestion.matchedExistingName}`
+                              : "Already in DB"
+                          }
+                          className="text-xs px-2 py-0.5 rounded bg-yellow-100 dark:bg-yellow-900/40 text-yellow-800 dark:text-yellow-300 font-medium"
+                        >
                           Already in DB
+                          {suggestion.matchedExistingName &&
+                          suggestion.matchedExistingName.toLowerCase() !==
+                            suggestion.name.toLowerCase()
+                            ? ` (${suggestion.matchedExistingName})`
+                            : ""}
                         </span>
                       )}
                       {suggestion.amazonAsin && (
