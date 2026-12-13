@@ -14,6 +14,7 @@ interface ImageGalleryProps {
   onImagesChange: (images: ProductImage[]) => void;
   folder?: string;
   namePrefix?: string;
+  productName?: string;
   disabled?: boolean;
 }
 
@@ -22,13 +23,56 @@ export function ImageGallery({
   onImagesChange,
   folder = "axiomatiq-products",
   namePrefix,
+  productName,
   disabled,
 }: ImageGalleryProps) {
   const [urlInput, setUrlInput] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [findingAuto, setFindingAuto] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleAutoFindImage = async () => {
+    if (!productName?.trim()) {
+      setError("Enter a product name first to search for images.");
+      return;
+    }
+    setFindingAuto(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/images/auto-find", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productName: productName.trim(),
+          nicheSlug: folder,
+          maxImages: 1,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Auto image search failed");
+      }
+      const results = Array.isArray(data.results) ? data.results : [];
+      if (results.length > 0) {
+        const newImages: ProductImage[] = results.map(
+          (r: { url: string; publicId: string }, i: number) => ({
+            url: r.url,
+            publicId: r.publicId,
+            sort_order: images.length + i,
+          })
+        );
+        onImagesChange([...images, ...newImages]);
+      } else if (data.message) {
+        setError(data.message);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Auto image search failed");
+    } finally {
+      setFindingAuto(false);
+    }
+  };
 
   const uploadFiles = useCallback(
     async (files: File[]) => {
@@ -266,14 +310,26 @@ export function ImageGallery({
         <p className="text-sm text-gray-500 dark:text-gray-400 mb-2">
           Drag &amp; drop images here, or
         </p>
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={disabled || uploading}
-          className="btn btn-secondary text-sm"
-        >
-          {uploading ? "Uploading..." : "Choose Files"}
-        </button>
+        <div className="flex flex-wrap justify-center gap-2">
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={disabled || uploading || findingAuto}
+            className="btn btn-secondary text-sm"
+          >
+            {uploading ? "Uploading..." : "Choose Files"}
+          </button>
+          {productName !== undefined && (
+            <button
+              type="button"
+              onClick={handleAutoFindImage}
+              disabled={disabled || uploading || findingAuto || !productName.trim()}
+              className="btn btn-primary text-sm"
+            >
+              {findingAuto ? "Finding Image..." : "Find Image Automatically"}
+            </button>
+          )}
+        </div>
         <p className="mt-2 text-xs text-gray-400 dark:text-gray-500">
           PNG, JPG, WEBP up to 10MB (uploads to Cloudinary folder: <code>{folder}</code>)
         </p>

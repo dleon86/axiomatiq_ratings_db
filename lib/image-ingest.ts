@@ -1,0 +1,281 @@
+import dns from "node:dns/promises";
+import net from "node:net";
+import { uploadImage, deleteImage } from "./cloudinary";
+
+const MAX_BYTES = 10 * 1024 * 1024; // 10MB
+const FETCH_TIMEOUT_MS = 10_000;
+const MAX_REDIRECTS = 2;
+const ALLOWED_MIME_PREFIXES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/avif",
+];
+
+const JUNK_IMAGE_PATTERNS = [
+  /favicon/i,
+  /sprite/i,
+  /logo/i,
+  /icon/i,
+  /avatar/i,
+  /badge/i,
+  /banner/i,
+  /placeholder/i,
+  /pixel\./i,
+  /1x1/i,
+  /\.svg(\?|$)/i,
+  /doubleclick|googlesyndication|facebook\.com\/tr/i,
+  /gravatar\.com/i,
+];
+
+export interface IngestedImage {
+  url: string;
+  publicId: string;
+  width: number;
+  height: number;
+  sourceUrl: string;
+}
+
+function isPrivateIp(ip: string): boolean {
+  if (net.isIPv4(ip)) {
+    const parts = ip.split(".").map(Number);
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true; // link-local / cloud metadata
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    if (a >= 224) return true; // multicast / reserved
+    return false;
+  }
+  if (net.isIPv6(ip)) {
+    const lower = ip.toLowerCase();
+    if (lower === "::1" || lower === "::") return true;
+    if (lower.startsWith("fc") || lower.startsWith("fd")) return true; // ULA
+    if (
+      lower.startsWith("fe80") ||
+      lower.startsWith("fe9") ||
+      lower.startsWith("fea") ||
+      lower.startsWith("feb")
+    ) {
+      return true;
+    }
+    if (lower.startsWith("::ffff:")) {
+      return isPrivateIp(lower.slice(7));
+    }
+    return false;
+  }
+  return true;
+}
+
+export async function assertSafeHttpsUrl(rawUrl: string): Promise<URL> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error("Invalid URL format");
+  }
+
+  if (parsed.protocol !== "https:") {
+    throw new Error("Only HTTPS URLs are allowed");
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) {
+    throw new Error("Private or local hostnames are not allowed");
+  }
+
+  if (net.isIP(host)) {
+    if (isPrivateIp(host)) {
+      throw new Error("Private IP addresses are not allowed");
+    }
+    return parsed;
+  }
+
+  const records = await dns.lookup(host, { all: true });
+  if (records.length === 0) {
+    throw new Error("Hostname could not be resolved");
+  }
+  for (const record of records) {
+    if (isPrivateIp(record.address)) {
+      throw new Error("Hostname resolves to a private IP address");
+    }
+  }
+
+  return parsed;
+}
+
+/** Upgrade tiny Amazon CDN thumbnails (e.g. ._AC_US40_.jpg) to crisp high-res product images */
+export function normalizeCandidateImageUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (/^https:\/\/m\.media-amazon\.com\/images\/I\//i.test(trimmed)) {
+    return trimmed.replace(/\._[A-Z0-9_,]+_\.(jpg|jpeg|png|webp)$/i, "._AC_SL1000_.$1");
+  }
+  return trimmed;
+}
+
+export function isLikelyProductImageUrl(rawUrl: string, description?: string): boolean {
+  if (!rawUrl || !rawUrl.startsWith("https://")) return false;
+  if (JUNK_IMAGE_PATTERNS.some((rx) => rx.test(rawUrl))) return false;
+  if (description && /\b(logo|icon|avatar|author|banner ad|screenshot)\b/i.test(description)) {
+    return false;
+  }
+  return true;
+}
+
+async function fetchWithSafeRedirects(initialUrl: string): Promise<Response> {
+  let currentUrl = initialUrl;
+
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const safeUrl = await assertSafeHttpsUrl(currentUrl);
+    const response = await fetch(safeUrl.toString(), {
+      redirect: "manual",
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (compatible; AxiomatiqImageFetcher/1.0; +https://axiomatiq-ratings-db.vercel.app)",
+        Accept: "image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8",
+      },
+    });
+
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("location");
+      if (!location || hop === MAX_REDIRECTS) {
+        throw new Error(`Too many redirects (HTTP ${response.status})`);
+      }
+      currentUrl = new URL(location, safeUrl).toString();
+      continue;
+    }
+
+    return response;
+  }
+
+  throw new Error("Redirect limit exceeded");
+}
+
+export async function ingestSingleImageToCloudinary(params: {
+  rawUrl: string;
+  folder: string;
+  publicId?: string;
+  enforceQuality?: boolean;
+}): Promise<IngestedImage> {
+  const normalizedUrl = normalizeCandidateImageUrl(params.rawUrl);
+  const response = await fetchWithSafeRedirects(normalizedUrl);
+
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+
+  const contentType = (response.headers.get("content-type") || "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+
+  if (!ALLOWED_MIME_PREFIXES.includes(contentType)) {
+    throw new Error(`Unsupported content type: ${contentType || "unknown"}`);
+  }
+
+  const contentLengthHeader = response.headers.get("content-length");
+  if (contentLengthHeader && parseInt(contentLengthHeader, 10) > MAX_BYTES) {
+    throw new Error("Image exceeds 10MB limit");
+  }
+
+  const arrayBuffer = await response.arrayBuffer();
+  if (arrayBuffer.byteLength < 2_500 && params.enforceQuality) {
+    throw new Error("Image too small (likely icon/placeholder)");
+  }
+  if (arrayBuffer.byteLength > MAX_BYTES) {
+    throw new Error("Image exceeds 10MB limit");
+  }
+
+  const buffer = Buffer.from(arrayBuffer);
+  const uploaded = await uploadImage(buffer, {
+    folder: params.folder,
+    publicId: params.publicId,
+    mimeType: contentType,
+  });
+
+  if (params.enforceQuality) {
+    const { width, height } = uploaded;
+    const aspect = width > 0 && height > 0 ? Math.max(width / height, height / width) : 99;
+    if (width < 220 || height < 180 || aspect > 3.8) {
+      // Clean up low-res icon or extreme skinny banner immediately
+      if (uploaded.publicId) {
+        await deleteImage(uploaded.publicId).catch(() => {});
+      }
+      throw new Error(`Rejected low-quality dimensions (${width}x${height})`);
+    }
+  }
+
+  return {
+    url: uploaded.url,
+    publicId: uploaded.publicId,
+    width: uploaded.width,
+    height: uploaded.height,
+    sourceUrl: normalizedUrl,
+  };
+}
+
+export async function ingestBestProductImages(params: {
+  candidates: Array<{ url: string; description?: string; source?: "amazon" | "web" }>;
+  folder: string;
+  namePrefix?: string;
+  maxImages?: number;
+}): Promise<{ uploaded: IngestedImage[]; attempted: number }> {
+  const maxImages = params.maxImages ?? 1;
+  const safeFolder =
+    typeof params.folder === "string" && /^[a-z0-9/_-]+$/i.test(params.folder)
+      ? params.folder
+      : "axiomatiq-products";
+  const safePrefix = params.namePrefix
+    ? params.namePrefix
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 60)
+    : undefined;
+
+  // Deduplicate & prioritize Amazon product images and descriptive web photos
+  const seen = new Set<string>();
+  const ranked = [...params.candidates]
+    .filter((c) => {
+      if (!c?.url || !isLikelyProductImageUrl(c.url, c.description)) return false;
+      const norm = normalizeCandidateImageUrl(c.url);
+      if (seen.has(norm)) return false;
+      seen.add(norm);
+      return true;
+    })
+    .sort((a, b) => {
+      const score = (c: { url: string; source?: string }) => {
+        if (/^https:\/\/m\.media-amazon\.com\/images\/I\//i.test(c.url)) return 3;
+        if (c.source === "amazon") return 2;
+        return 1;
+      };
+      return score(b) - score(a);
+    })
+    .slice(0, 6);
+
+  const uploaded: IngestedImage[] = [];
+  let attempted = 0;
+
+  for (let i = 0; i < ranked.length && uploaded.length < maxImages; i++) {
+    attempted++;
+    try {
+      const publicId = safePrefix
+        ? `${safePrefix}-${Date.now()}-${uploaded.length + 1}`
+        : undefined;
+      const result = await ingestSingleImageToCloudinary({
+        rawUrl: ranked[i].url,
+        folder: safeFolder,
+        publicId,
+        enforceQuality: true,
+      });
+      uploaded.push(result);
+    } catch {
+      // Try next candidate
+    }
+  }
+
+  return { uploaded, attempted };
+}

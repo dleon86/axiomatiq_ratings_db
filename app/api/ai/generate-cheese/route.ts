@@ -22,6 +22,8 @@ export async function POST(request: NextRequest) {
       : [];
     const origin = typeof body.origin === "string" && body.origin.trim() ? body.origin.trim() : null;
     const nicheId = body.nicheId ? Number(body.nicheId) : null;
+    const modelId =
+      typeof body.modelId === "string" && body.modelId.trim() ? body.modelId.trim() : undefined;
 
     if (!name) {
       return NextResponse.json({ error: "name is required" }, { status: 400 });
@@ -62,6 +64,7 @@ export async function POST(request: NextRequest) {
       nicheSlug: niche.slug,
       descriptionPrompt: niche.description_prompt,
       pairingPrompt: niche.pairing_prompt,
+      modelId,
       rubrics: rubrics.map((r) => ({
         metric_key: r.metric_key,
         display_name: r.display_name,

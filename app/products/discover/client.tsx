@@ -3,17 +3,27 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { DiscoveryPanel, BatchResearchItem } from "@/components/DiscoveryPanel";
+import type { ResearchSource } from "@/lib/db";
+import type { ListingEstimate } from "@/lib/listing-parser";
 
 interface DiscoverPageClientProps {
   niches: { id: number; name: string; slug: string; display_name: string | null }[];
   amazonNetworkId: number | null;
 }
 
+interface BatchSummaryStats {
+  savedCount: number;
+  withImages: number;
+  withPrices: number;
+  withSources: number;
+  totalCostUsd: number;
+}
+
 export function DiscoverPageClient({ niches, amazonNetworkId }: DiscoverPageClientProps) {
   const router = useRouter();
   const [nicheId, setNicheId] = useState(niches[0]?.id ?? 0);
   const [saving, setSaving] = useState(false);
-  const [savedCount, setSavedCount] = useState(0);
+  const [stats, setStats] = useState<BatchSummaryStats | null>(null);
   const [failedNames, setFailedNames] = useState<string[]>([]);
 
   const selectedNiche = niches.find((n) => n.id === nicheId);
@@ -21,7 +31,12 @@ export function DiscoverPageClient({ niches, amazonNetworkId }: DiscoverPageClie
   const handleBatchComplete = async (results: BatchResearchItem[]) => {
     setSaving(true);
     setFailedNames([]);
-    let count = 0;
+
+    let savedCount = 0;
+    let withImages = 0;
+    let withPrices = 0;
+    let withSources = 0;
+    let totalCostUsd = 0;
     const failed: string[] = [];
 
     for (const item of results) {
@@ -39,7 +54,13 @@ export function DiscoverPageClient({ niches, amazonNetworkId }: DiscoverPageClie
         summary?: string;
         consensus?: string[];
         differing_views?: string[];
-        sources?: { url: string; title: string }[];
+        sources?: ResearchSource[];
+        searchQuery?: string;
+        listing_estimate?: ListingEstimate;
+        autoImages?: Array<{ url: string; publicId: string; sort_order: number }>;
+        modelId?: string;
+        modelName?: string;
+        usage?: { inputTokens: number; outputTokens: number; estimatedCostUsd: number };
       };
 
       const ratings: Record<string, number> = {};
@@ -51,7 +72,11 @@ export function DiscoverPageClient({ niches, amazonNetworkId }: DiscoverPageClie
         }
       }
 
-      // Auto-attach discovered direct Amazon affiliate listing (PAAPI-free workaround!)
+      const estimate = research.listing_estimate || item.listingPreview;
+      const autoImages = Array.isArray(research.autoImages) ? research.autoImages : [];
+      const sources = Array.isArray(research.sources) ? research.sources : [];
+
+      // Auto-attach discovered Amazon affiliate listing with extracted price & weight/unit
       const listings =
         amazonNetworkId && item.amazonUrlDirect && item.amazonUrl
           ? [
@@ -59,9 +84,9 @@ export function DiscoverPageClient({ niches, amazonNetworkId }: DiscoverPageClie
                 network_id: amazonNetworkId,
                 external_id: item.amazonAsin || null,
                 affiliate_url: item.amazonUrl,
-                current_price: null,
-                weight: null,
-                unit: null,
+                current_price: estimate?.price ?? null,
+                weight: estimate?.weight ?? null,
+                unit: estimate?.unit ?? null,
               },
             ]
           : [];
@@ -78,15 +103,20 @@ export function DiscoverPageClient({ niches, amazonNetworkId }: DiscoverPageClie
             ratings,
             tasting_notes: research.tasting_notes || "",
             pairing_suggestions: research.pairing_suggestions || "",
-            cloudinary_url: "",
-            images: [],
+            cloudinary_url: autoImages[0]?.url || "",
+            images: autoImages,
             status: "draft",
             research_data: {
               summary: research.summary || "",
               consensus: research.consensus || [],
               differing_views: research.differing_views || [],
-              sources: research.sources || [],
+              sources,
               ratings: research.ratings || {},
+              search_query: research.searchQuery,
+              model_used: research.modelId,
+              model_name: research.modelName,
+              usage: research.usage,
+              listing_estimate: estimate,
               generated_at: new Date().toISOString(),
             },
             listings,
@@ -94,7 +124,13 @@ export function DiscoverPageClient({ niches, amazonNetworkId }: DiscoverPageClie
         });
 
         if (response.ok) {
-          count++;
+          savedCount++;
+          if (autoImages.length > 0) withImages++;
+          if (estimate?.price != null || estimate?.weight) withPrices++;
+          if (sources.length > 0) withSources++;
+          if (research.usage?.estimatedCostUsd) {
+            totalCostUsd += research.usage.estimatedCostUsd;
+          }
         } else {
           failed.push(item.name);
         }
@@ -103,19 +139,37 @@ export function DiscoverPageClient({ niches, amazonNetworkId }: DiscoverPageClie
       }
     }
 
-    setSavedCount(count);
+    setStats({ savedCount, withImages, withPrices, withSources, totalCostUsd });
     setFailedNames(failed);
     setSaving(false);
   };
 
-  if (savedCount > 0 || failedNames.length > 0) {
+  if ((stats && stats.savedCount > 0) || failedNames.length > 0) {
     return (
-      <div className="card text-center py-12 space-y-4">
+      <div className="card text-center py-10 space-y-4">
         <h3 className="text-lg font-medium text-gray-900 dark:text-white">
-          {savedCount} draft product{savedCount !== 1 ? "s" : ""} created
+          {stats?.savedCount ?? 0} draft product{(stats?.savedCount ?? 0) !== 1 ? "s" : ""} created
         </h3>
-        <p className="text-gray-500 dark:text-gray-400">
-          Direct Amazon affiliate links &amp; ASINs found during discovery were attached automatically. Review, add images/prices, and publish from Drafts.
+        {stats && stats.savedCount > 0 && (
+          <div className="flex flex-wrap justify-center gap-2 text-xs">
+            <span className="px-2.5 py-1 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300">
+              Images auto-fetched: {stats.withImages}/{stats.savedCount}
+            </span>
+            <span className="px-2.5 py-1 rounded-full bg-sky-100 dark:bg-sky-900/40 text-sky-800 dark:text-sky-300">
+              Price / size populated: {stats.withPrices}/{stats.savedCount}
+            </span>
+            <span className="px-2.5 py-1 rounded-full bg-indigo-100 dark:bg-indigo-900/40 text-indigo-800 dark:text-indigo-300">
+              Verified sources saved: {stats.withSources}/{stats.savedCount}
+            </span>
+            {stats.totalCostUsd > 0 && (
+              <span className="px-2.5 py-1 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 font-mono">
+                Est. AI cost: ${stats.totalCostUsd.toFixed(4)}
+              </span>
+            )}
+          </div>
+        )}
+        <p className="text-sm text-gray-500 dark:text-gray-400 max-w-xl mx-auto">
+          Open each draft to verify its saved sources, price/size estimate, and image before publishing.
         </p>
         {failedNames.length > 0 && (
           <p className="text-sm text-red-600 dark:text-red-400">
@@ -131,7 +185,7 @@ export function DiscoverPageClient({ niches, amazonNetworkId }: DiscoverPageClie
           </button>
           <button
             onClick={() => {
-              setSavedCount(0);
+              setStats(null);
               setFailedNames([]);
             }}
             className="btn btn-secondary"

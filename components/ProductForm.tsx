@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { Product, RatingRubric, Niche, AffiliateNetwork, ResearchData } from "@/lib/db";
+import { Product, RatingRubric, Niche, AffiliateNetwork, ResearchData, ResearchSource } from "@/lib/db";
 import { getPartnerTag, slugify } from "@/lib/amazon";
 import { RatingInput, ConfidenceLevel } from "./RatingInput";
 import { AsinLookup } from "./AsinLookup";
@@ -135,23 +135,77 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
       confidence[key] = value.confidence;
     }
 
+    setFormData((prev) => {
+      const nextImages =
+        prev.images.length === 0 && result.autoImages && result.autoImages.length > 0
+          ? result.autoImages
+          : prev.images;
+
+      return {
+        ...prev,
+        ratings: { ...prev.ratings, ...scores },
+        type: result.types && result.types.length > 0 ? result.types : prev.type,
+        origin: prev.origin || result.origin || "",
+        tasting_notes: prev.tasting_notes || result.tasting_notes || "",
+        pairing_suggestions: prev.pairing_suggestions || result.pairing_suggestions || "",
+        images: nextImages,
+        cloudinary_url: prev.cloudinary_url || nextImages[0]?.url || "",
+        research_data: {
+          summary: result.summary || "",
+          consensus: result.consensus || [],
+          differing_views: result.differing_views || [],
+          sources: result.sources || [],
+          ratings: result.ratings || {},
+          search_query: result.searchQuery,
+          model_used: result.modelId,
+          model_name: result.modelName,
+          usage: result.usage,
+          listing_estimate: result.listing_estimate,
+          generated_at: new Date().toISOString(),
+        },
+      };
+    });
+
+    // Auto-fill blank price/weight/unit fields on existing listing without overwriting user values
+    if (result.listing_estimate) {
+      const est = result.listing_estimate;
+      if (est.price != null || est.weight || est.unit) {
+        setListings((prev) => {
+          if (prev.length === 0) return prev;
+          const amazonNetwork = networks.find((n) => n.name.toLowerCase().includes("amazon"));
+          const idx = amazonNetwork
+            ? prev.findIndex((l) => l.network_id === amazonNetwork.id)
+            : 0;
+          const targetIdx = idx >= 0 ? idx : 0;
+          const target = prev[targetIdx];
+          const updated = [...prev];
+          updated[targetIdx] = {
+            ...target,
+            current_price:
+              target.current_price || (est.price != null ? String(est.price) : ""),
+            weight: target.weight || est.weight || "",
+            unit: target.unit || est.unit || "",
+          };
+          return updated;
+        });
+      }
+    }
+
+    setRatingConfidence(confidence);
+  };
+
+  const handleSourcesChange = (sources: ResearchSource[]) => {
     setFormData((prev) => ({
       ...prev,
-      ratings: { ...prev.ratings, ...scores },
-      type: result.types && result.types.length > 0 ? result.types : prev.type,
-      origin: prev.origin || result.origin || "",
-      tasting_notes: prev.tasting_notes || result.tasting_notes || "",
-      pairing_suggestions: prev.pairing_suggestions || result.pairing_suggestions || "",
-      research_data: {
-        summary: result.summary || "",
-        consensus: result.consensus || [],
-        differing_views: result.differing_views || [],
-        sources: result.sources || [],
-        ratings: result.ratings || {},
-        generated_at: new Date().toISOString(),
-      },
+      research_data: prev.research_data
+        ? { ...prev.research_data, sources }
+        : {
+            summary: "",
+            sources,
+            ratings: {},
+            generated_at: new Date().toISOString(),
+          },
     }));
-    setRatingConfidence(confidence);
   };
 
   const submitProduct = async (overrideStatus?: "draft" | "published") => {
@@ -322,13 +376,16 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
         </div>
       </div>
 
-      {/* AI Research */}
+      {/* AI Research & Verification Sources */}
       <div className="card">
-        <h2 className="text-lg font-semibold mb-4">AI Research &amp; Rating</h2>
+        <h2 className="text-lg font-semibold mb-4">AI Research, Rating &amp; Sources</h2>
         <ResearchPanel
           productName={formData.name}
           nicheId={formData.niche_id}
+          initialResearchData={formData.research_data}
+          hasImages={formData.images.length > 0}
           onResearchComplete={handleResearchComplete}
+          onSourcesChange={handleSourcesChange}
           disabled={loading || deleting}
         />
       </div>
@@ -346,6 +403,7 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
           images={formData.images}
           folder={selectedNiche?.slug || "axiomatiq-products"}
           namePrefix={formData.name ? slugify(formData.name) : undefined}
+          productName={formData.name}
           onImagesChange={(images) =>
             setFormData((prev) => ({
               ...prev,

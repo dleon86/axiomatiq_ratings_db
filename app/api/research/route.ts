@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { getRubricsForNiche, getTrustedSourcesForNiche, sql } from "@/lib/db";
 import { researchAndRateProduct } from "@/lib/research";
 import { formatAiError } from "@/lib/anthropic";
+import type { TavilyImageCandidate } from "@/lib/tavily";
 
 export const maxDuration = 60;
 
@@ -17,6 +18,32 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const productName = typeof body.productName === "string" ? body.productName.trim() : "";
     const nicheId = Number(body.nicheId);
+    const modelId =
+      typeof body.modelId === "string" && body.modelId.trim() ? body.modelId.trim() : undefined;
+    const autoFetchImages = Boolean(body.autoFetchImages);
+    const amazonTitle =
+      typeof body.amazonTitle === "string" && body.amazonTitle.trim()
+        ? body.amazonTitle.trim()
+        : undefined;
+    const amazonSnippet =
+      typeof body.amazonSnippet === "string" && body.amazonSnippet.trim()
+        ? body.amazonSnippet.trim()
+        : undefined;
+    const approximatePrice =
+      typeof body.approximatePrice === "string" && body.approximatePrice.trim()
+        ? body.approximatePrice.trim()
+        : undefined;
+    const amazonImages: TavilyImageCandidate[] = Array.isArray(body.amazonImages)
+      ? body.amazonImages
+          .filter((img: unknown): img is { url: string; description?: string } =>
+            Boolean(img && typeof img === "object" && typeof (img as { url?: unknown }).url === "string")
+          )
+          .map((img: { url: string; description?: string }) => ({
+            url: img.url,
+            description: img.description,
+            source: "amazon" as const,
+          }))
+      : [];
 
     if (!productName || !Number.isInteger(nicheId) || nicheId <= 0) {
       return NextResponse.json(
@@ -59,7 +86,16 @@ export async function POST(request: NextRequest) {
         descriptionPrompt: niche.description_prompt,
         pairingPrompt: niche.pairing_prompt,
       },
-      trustedSources.map((s) => s.domain)
+      trustedSources.map((s) => s.domain),
+      {
+        modelId,
+        amazonTitle,
+        amazonSnippet,
+        approximatePrice,
+        amazonImages,
+        autoFetchImages,
+        imageFolder: niche.slug || "axiomatiq-products",
+      }
     );
 
     return NextResponse.json(result);

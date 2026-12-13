@@ -68,13 +68,38 @@ export interface Product {
   updated_at: Date;
 }
 
+export interface ResearchSource {
+  url: string;
+  title?: string;
+  domain?: string;
+  snippet?: string;
+  isTrusted?: boolean;
+  accessed?: string;
+}
+
 export interface ResearchData {
   summary: string;
   consensus?: string[];
   differing_views?: string[];
-  sources: { url: string; title?: string; accessed?: string }[];
+  sources: ResearchSource[];
   ratings: Record<string, { score: number; confidence: string }>;
   generated_at: string;
+  search_query?: string;
+  model_used?: string;
+  model_name?: string;
+  usage?: {
+    inputTokens: number;
+    outputTokens: number;
+    estimatedCostUsd: number;
+  };
+  listing_estimate?: {
+    price: number | null;
+    weight: string | null;
+    unit: string | null;
+    pack_info?: string;
+    confidence: "high" | "medium" | "low";
+    source_note?: string;
+  };
 }
 
 export interface AffiliateNetwork {

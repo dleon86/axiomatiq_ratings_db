@@ -15,6 +15,7 @@ export interface ProductListItem {
   image_url: string | null;
   overall_rating: number | null;
   listing_count: number;
+  source_count?: number;
   has_notes: boolean;
   created_at: string;
 }
@@ -239,6 +240,11 @@ export function ProductsListClient({ initialProducts }: ProductsListClientProps)
                   {!product.has_notes && (
                     <span className="text-[11px] px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300">
                       No notes
+                    </span>
+                  )}
+                  {(product.source_count ?? 0) > 0 && (
+                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300">
+                      Sources ({product.source_count})
                     </span>
                   )}
                 </div>

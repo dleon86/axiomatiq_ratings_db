@@ -1,51 +1,18 @@
-import Anthropic from "@anthropic-ai/sdk";
 import type { ContentGenerationInput, ContentGenerationOutput } from "./ai-types";
 import { normalizeProductTypes } from "./types";
+import {
+  AiCompletionUsage,
+  formatProviderAiError,
+  generateAiCompletion,
+} from "./ai-provider";
+import type { ListingEstimate } from "./listing-parser";
 
-let cachedClient: Anthropic | null = null;
-
-export function getAnthropicClient(): Anthropic {
-  if (cachedClient) return cachedClient;
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    throw new Error("ANTHROPIC_API_KEY environment variable is required");
-  }
-  cachedClient = new Anthropic({ apiKey });
-  return cachedClient;
-}
-
-export const AI_MODELS = {
-  smart: process.env.ANTHROPIC_MODEL || "claude-sonnet-4-6",
-  fast: process.env.ANTHROPIC_FAST_MODEL || "claude-sonnet-4-6",
-};
-
-export function formatAiError(error: unknown, fallback: string): string {
-  const msg = error instanceof Error ? error.message : String(error || "");
-  const lower = msg.toLowerCase();
-
-  if (lower.includes("credit balance is too low") || lower.includes("plans & billing")) {
-    return "Anthropic API credit balance is too low. Add credits at console.anthropic.com → Plans & Billing.";
-  }
-  if (lower.includes("authentication_error") || lower.includes("invalid x-api-key") || lower.includes("401")) {
-    return "Anthropic API key is invalid or expired. Check ANTHROPIC_API_KEY in your environment.";
-  }
-  if (lower.includes("rate_limit") || lower.includes("429")) {
-    return "API rate limit reached. Wait a moment and try again.";
-  }
-  if (lower.includes("tavily")) {
-    return "Tavily web search failed. Check TAVILY_API_KEY and your Tavily account quota.";
-  }
-  if (lower.includes("anthropic_api_key")) {
-    return "ANTHROPIC_API_KEY is not configured in the environment.";
-  }
-  if (lower.includes("tavily_api_key")) {
-    return "TAVILY_API_KEY is not configured in the environment.";
-  }
-  return fallback;
-}
+export const formatAiError = formatProviderAiError;
 
 export function stripCodeFences(raw: string): string {
   return raw
+    // Strip reasoning <think>...</think> blocks if user tests a reasoning model
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
     .replace(/^```(?:json)?\s*\n?/i, "")
     .replace(/\n?```\s*$/i, "")
     .trim();
@@ -56,13 +23,12 @@ export function parseJsonResponse<T>(raw: string): T {
   try {
     return JSON.parse(cleaned) as T;
   } catch {
-    // Fallback: extract first {...} block if model added brief preamble/postscript
     const firstBrace = cleaned.indexOf("{");
     const lastBrace = cleaned.lastIndexOf("}");
     if (firstBrace !== -1 && lastBrace > firstBrace) {
       return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1)) as T;
     }
-    throw new Error("Failed to parse Claude response as JSON");
+    throw new Error("Failed to parse AI model response as JSON");
   }
 }
 
@@ -80,6 +46,10 @@ export interface ResearchAnalysis {
   origin?: string;
   tasting_notes?: string;
   pairing_suggestions?: string;
+  listing_estimate?: Partial<ListingEstimate>;
+  modelId?: string;
+  modelName?: string;
+  usage?: AiCompletionUsage;
 }
 
 export interface PromptTemplates {
@@ -93,18 +63,23 @@ export interface DiscoverySuggestion {
   model: string;
   approximate_price: string;
   key_attribute: string;
-  steel_type?: string; // legacy alias kept for backwards compatibility
+  steel_type?: string;
   origin?: string;
   summary: string;
 }
 
-const DEFAULT_DESCRIPTION_PROMPT = "2-4 sentences describing key characteristics, craftsmanship, and performance.";
-const DEFAULT_PAIRING_PROMPT = "2-3 sentences covering ideal uses, pairings, or complementary items.";
+const DEFAULT_DESCRIPTION_PROMPT =
+  "2-4 sentences describing key characteristics, craftsmanship, and performance.";
+const DEFAULT_PAIRING_PROMPT =
+  "2-3 sentences covering ideal uses, pairings, or complementary items.";
 
 const TYPE_EXAMPLES: Record<string, string> = {
-  cheese: "Soft, Semi Soft, Semi Hard, Hard, Blue, Fresh, Bloomy Rind, Washed Rind, Triple Cream, Aged, Smoked, Goat, Sheep",
-  knives: "Gyuto, Santoku, Nakiri, Petty, Bread, Cleaver, Slicer, Sujihiki, Utility, Kiritsuke, Bunka, Paring, Chef's Knife",
-  "bladed-tools": "Gyuto, Santoku, Nakiri, Petty, Bread, Cleaver, Slicer, Sujihiki, Utility, Kiritsuke, Bunka, Chef's Knife, Pocket Knife",
+  cheese:
+    "Soft, Semi Soft, Semi Hard, Hard, Blue, Fresh, Bloomy Rind, Washed Rind, Triple Cream, Aged, Smoked, Goat, Sheep",
+  knives:
+    "Gyuto, Santoku, Nakiri, Petty, Bread, Cleaver, Slicer, Sujihiki, Utility, Kiritsuke, Bunka, Paring, Chef's Knife",
+  "bladed-tools":
+    "Gyuto, Santoku, Nakiri, Petty, Bread, Cleaver, Slicer, Sujihiki, Utility, Kiritsuke, Bunka, Chef's Knife, Pocket Knife",
 };
 
 function clampScore(value: unknown, min: number, max: number): number {
@@ -118,10 +93,9 @@ export async function analyzeProductResearch(
   niche: string,
   rubrics: { metric_key: string; display_name: string; min_value: number; max_value: number }[],
   searchContent: string,
-  prompts: PromptTemplates
+  prompts: PromptTemplates,
+  modelId?: string
 ): Promise<ResearchAnalysis> {
-  const client = getAnthropicClient();
-
   const rubricDescriptions = rubrics
     .map((r) => `- ${r.metric_key} (${r.display_name}): integer ${r.min_value}-${r.max_value} scale`)
     .join("\n");
@@ -135,6 +109,13 @@ export async function analyzeProductResearch(
     ? `For ${niche}, common types include: ${TYPE_EXAMPLES[normalizedNiche]}.`
     : `Identify appropriate product types for this ${niche} product.`;
 
+  const unitHint =
+    normalizedNiche.includes("knife") || normalizedNiche.includes("blade")
+      ? 'blade length/size (e.g., weight: "210", unit: "mm" or weight: "8", unit: "in")'
+      : normalizedNiche.includes("cheese")
+      ? 'typical retail weight/package size (e.g., weight: "8", unit: "oz" or weight: "1", unit: "lb")'
+      : 'typical retail size/volume/count (e.g., "oz", "lb", "g", "ml", "L", "mm", "in", "count")';
+
   const jsonSchema = `{
   "ratings": {
     "metric_key": { "score": 7, "confidence": "high" }
@@ -144,6 +125,14 @@ export async function analyzeProductResearch(
   "differing_views": ["Any trade-off or point where reviewers disagree"],
   "types": ["Type1", "Type2"],
   "origin": "Country or region of origin (e.g., Japan, Germany, France, Italy, USA)",
+  "listing_estimate": {
+    "price": 14.99,
+    "weight": "8",
+    "unit": "oz",
+    "pack_info": "8 oz retail block",
+    "confidence": "medium",
+    "source_note": "From Amazon listing / typical US retail"
+  },
   "tasting_notes": "${descriptionPrompt.replace(/"/g, '\\"')}"${
     includePairings
       ? `,\n  "pairing_suggestions": "${pairingPrompt.replace(/"/g, '\\"')}"`
@@ -168,24 +157,21 @@ Determine confidence based on source agreement:
 Also identify:
 1. Product type(s): ${typeHint} Return 1-3 types.
 2. Origin: country or region of origin.
+3. Retail listing_estimate: typical US USD price (number or null) and ${unitHint}. Prefer exact numbers found in the Amazon/research snippets above.
 
 Return ONLY valid JSON (no markdown, no code fences, no explanation):
 ${jsonSchema}`;
 
-  const message = await client.messages.create({
-    model: AI_MODELS.fast,
-    max_tokens: 1536,
-    messages: [{ role: "user", content: prompt }],
+  const completion = await generateAiCompletion({
+    task: "research",
+    prompt,
+    modelId,
+    maxTokens: 1700,
+    jsonMode: true,
   });
 
-  const textBlock = message.content.find((c) => c.type === "text");
-  if (!textBlock || textBlock.type !== "text") {
-    throw new Error("No text content in Anthropic response");
-  }
+  const parsed = parseJsonResponse<ResearchAnalysis>(completion.text);
 
-  const parsed = parseJsonResponse<ResearchAnalysis>(textBlock.text);
-
-  // Normalize and clamp ratings to rubric bounds
   const normalizedRatings: Record<string, RatingWithConfidence> = {};
   for (const rubric of rubrics) {
     const raw = parsed.ratings?.[rubric.metric_key];
@@ -207,7 +193,15 @@ ${jsonSchema}`;
     types: normalizeProductTypes(parsed.types),
     origin: typeof parsed.origin === "string" ? parsed.origin.trim() : "",
     tasting_notes: typeof parsed.tasting_notes === "string" ? parsed.tasting_notes : "",
-    pairing_suggestions: typeof parsed.pairing_suggestions === "string" ? parsed.pairing_suggestions : "",
+    pairing_suggestions:
+      typeof parsed.pairing_suggestions === "string" ? parsed.pairing_suggestions : "",
+    listing_estimate:
+      parsed.listing_estimate && typeof parsed.listing_estimate === "object"
+        ? parsed.listing_estimate
+        : undefined,
+    modelId: completion.modelId,
+    modelName: completion.modelName,
+    usage: completion.usage,
   };
 }
 
@@ -217,8 +211,13 @@ export async function discoverProductsForNiche(params: {
   nicheSlug: string;
   displayName: string | null;
   existingProductNames?: string[];
-}): Promise<DiscoverySuggestion[]> {
-  const client = getAnthropicClient();
+  modelId?: string;
+}): Promise<{
+  suggestions: DiscoverySuggestion[];
+  modelId: string;
+  modelName: string;
+  usage: AiCompletionUsage;
+}> {
   const isKnife = params.nicheSlug === "knives" || params.nicheSlug === "bladed-tools";
   const isCheese = params.nicheSlug === "cheese";
 
@@ -262,23 +261,20 @@ Return ONLY valid JSON (no markdown, no code fences, no explanation):
   ]
 }`;
 
-  const message = await client.messages.create({
-    model: AI_MODELS.smart,
-    max_tokens: 2048,
-    messages: [{ role: "user", content: prompt }],
+  const completion = await generateAiCompletion({
+    task: "discover",
+    prompt,
+    modelId: params.modelId,
+    maxTokens: 2048,
+    jsonMode: true,
   });
 
-  const textBlock = message.content.find((c) => c.type === "text");
-  if (!textBlock || textBlock.type !== "text") {
-    throw new Error("No text content in Anthropic response");
-  }
-
-  const parsed = parseJsonResponse<{ suggestions?: DiscoverySuggestion[] }>(textBlock.text);
+  const parsed = parseJsonResponse<{ suggestions?: DiscoverySuggestion[] }>(completion.text);
   if (!Array.isArray(parsed.suggestions)) {
-    throw new Error("Anthropic response did not include a suggestions array");
+    throw new Error("AI response did not include a suggestions array");
   }
 
-  return parsed.suggestions
+  const suggestions = parsed.suggestions
     .filter((s) => s && typeof s.name === "string" && s.name.trim().length > 0)
     .map((s) => ({
       name: s.name.trim(),
@@ -290,13 +286,26 @@ Return ONLY valid JSON (no markdown, no code fences, no explanation):
       origin: String(s.origin || "").trim(),
       summary: String(s.summary || "").trim(),
     }));
+
+  return {
+    suggestions,
+    modelId: completion.modelId,
+    modelName: completion.modelName,
+    usage: completion.usage,
+  };
 }
 
 export async function generateNicheContent(
-  input: ContentGenerationInput
-): Promise<ContentGenerationOutput> {
-  const client = getAnthropicClient();
-  const typeStr = Array.isArray(input.type) && input.type.length > 0 ? input.type.join(", ") : "Unknown";
+  input: ContentGenerationInput & { modelId?: string }
+): Promise<
+  ContentGenerationOutput & {
+    modelId: string;
+    modelName: string;
+    usage: AiCompletionUsage;
+  }
+> {
+  const typeStr =
+    Array.isArray(input.type) && input.type.length > 0 ? input.type.join(", ") : "Unknown";
   const originStr = input.origin || "Unknown";
 
   const persona =
@@ -314,7 +323,10 @@ export async function generateNicheContent(
     .join(",\n");
 
   const rubricNotes = input.rubrics
-    .map((r) => `- ${r.metric_key} (${r.display_name}): ${r.description || `${r.min_value}-${r.max_value} scale`}`)
+    .map(
+      (r) =>
+        `- ${r.metric_key} (${r.display_name}): ${r.description || `${r.min_value}-${r.max_value} scale`}`
+    )
     .join("\n");
 
   const prompt = `You are an ${persona}. Generate authoritative, evocative, accurate review content for the following ${input.nicheName} product.
@@ -335,18 +347,15 @@ ${ratingsSchemaLines}
   }
 }`;
 
-  const message = await client.messages.create({
-    model: AI_MODELS.smart,
-    max_tokens: 1200,
-    messages: [{ role: "user", content: prompt }],
+  const completion = await generateAiCompletion({
+    task: "audit",
+    prompt,
+    modelId: input.modelId,
+    maxTokens: 1200,
+    jsonMode: true,
   });
 
-  const textBlock = message.content.find((c) => c.type === "text");
-  if (!textBlock || textBlock.type !== "text") {
-    throw new Error("No text content in Anthropic response");
-  }
-
-  const parsed = parseJsonResponse<ContentGenerationOutput>(textBlock.text);
+  const parsed = parseJsonResponse<ContentGenerationOutput>(completion.text);
 
   const ratings: Record<string, number> = {};
   for (const rubric of input.rubrics) {
@@ -359,7 +368,11 @@ ${ratingsSchemaLines}
 
   return {
     tasting_notes: typeof parsed.tasting_notes === "string" ? parsed.tasting_notes.trim() : "",
-    pairing_suggestions: typeof parsed.pairing_suggestions === "string" ? parsed.pairing_suggestions.trim() : "",
+    pairing_suggestions:
+      typeof parsed.pairing_suggestions === "string" ? parsed.pairing_suggestions.trim() : "",
     ratings,
+    modelId: completion.modelId,
+    modelName: completion.modelName,
+    usage: completion.usage,
   };
 }

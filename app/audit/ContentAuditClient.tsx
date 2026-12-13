@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import type { ContentGenerationOutput } from "@/lib/ai-types";
+import { ModelSelector } from "@/components/ModelSelector";
 
 interface NicheSummary {
   id: number;
@@ -56,6 +57,7 @@ export default function ContentAuditClient({ niches }: { niches: NicheSummary[] 
   const [applyingAll, setApplyingAll] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterMode>("all");
+  const [modelId, setModelId] = useState<string>("");
 
   useEffect(() => {
     if (!selectedNicheId) return;
@@ -137,6 +139,7 @@ export default function ContentAuditClient({ niches }: { niches: NicheSummary[] 
           type: typeArr,
           origin: product.origin,
           nicheId: selectedNicheId,
+          modelId: modelId || undefined,
         }),
       });
 
@@ -292,6 +295,17 @@ export default function ContentAuditClient({ niches }: { niches: NicheSummary[] 
             {niche.display_name || niche.name}
           </button>
         ))}
+      </div>
+
+      {/* Model Selector for Content Audit */}
+      <div className="bg-white dark:bg-gray-800 rounded-lg p-4 shadow-sm border border-gray-200 dark:border-gray-700">
+        <ModelSelector
+          task="audit"
+          value={modelId}
+          onChange={(id) => setModelId(id)}
+          disabled={loadingAll}
+          label="Content Audit Model"
+        />
       </div>
 
       {/* Filter & Bulk Action Toolbar */}

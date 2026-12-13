@@ -2,6 +2,9 @@
 
 import { useState } from "react";
 import { isSafeHttpUrl } from "@/lib/amazon";
+import { ModelSelector } from "./ModelSelector";
+import type { ListingEstimate } from "@/lib/listing-parser";
+import type { TavilyImageCandidate } from "@/lib/tavily";
 
 export interface DiscoverySuggestionItem {
   name: string;
@@ -16,15 +19,21 @@ export interface DiscoverySuggestionItem {
   amazonUrl?: string;
   amazonAsin?: string | null;
   amazonUrlDirect?: boolean;
+  amazonTitle?: string | null;
+  amazonSnippet?: string | null;
+  amazonImages?: TavilyImageCandidate[];
+  listingPreview?: ListingEstimate;
   alreadyInDb?: boolean;
 }
 
 export interface BatchResearchItem {
   name: string;
   origin?: string;
+  approximatePrice?: string;
   amazonUrl?: string;
   amazonAsin?: string | null;
   amazonUrlDirect?: boolean;
+  listingPreview?: ListingEstimate;
   researchResult: unknown;
   error?: string;
 }
@@ -43,7 +52,14 @@ interface DiscoveryPanelProps {
 
 export function DiscoveryPanel({ nicheId, nicheSlug, onBatchComplete }: DiscoveryPanelProps) {
   const [query, setQuery] = useState("");
+  const [discoverModelId, setDiscoverModelId] = useState<string>("");
+  const [researchModelId, setResearchModelId] = useState<string>("");
+  const [autoFetchImages, setAutoFetchImages] = useState(true);
   const [suggestions, setSuggestions] = useState<DiscoverySuggestionItem[]>([]);
+  const [lastDiscoverUsage, setLastDiscoverUsage] = useState<{
+    modelName: string;
+    cost: number;
+  } | null>(null);
   const [discovering, setDiscovering] = useState(false);
   const [researching, setResearching] = useState(false);
   const [progress, setProgress] = useState<ResearchProgress | null>(null);
@@ -61,12 +77,17 @@ export function DiscoveryPanel({ nicheId, nicheSlug, onBatchComplete }: Discover
     setDiscovering(true);
     setError(null);
     setSuggestions([]);
+    setLastDiscoverUsage(null);
 
     try {
       const response = await fetch("/api/discover", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: query.trim(), nicheId }),
+        body: JSON.stringify({
+          query: query.trim(),
+          nicheId,
+          modelId: discoverModelId || undefined,
+        }),
       });
 
       const data = await response.json();
@@ -78,10 +99,16 @@ export function DiscoveryPanel({ nicheId, nicheSlug, onBatchComplete }: Discover
       setSuggestions(
         list.map((s: Omit<DiscoverySuggestionItem, "selected">) => ({
           ...s,
-          // Auto-unselect products that already exist in DB to prevent duplicates
           selected: !s.alreadyInDb,
         }))
       );
+
+      if (data.modelName && data.usage) {
+        setLastDiscoverUsage({
+          modelName: data.modelName,
+          cost: Number(data.usage.estimatedCostUsd || 0),
+        });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Discovery failed");
     } finally {
@@ -116,16 +143,27 @@ export function DiscoveryPanel({ nicheId, nicheSlug, onBatchComplete }: Discover
         const response = await fetch("/api/research", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ productName: item.name, nicheId }),
+          body: JSON.stringify({
+            productName: item.name,
+            nicheId,
+            modelId: researchModelId || discoverModelId || undefined,
+            autoFetchImages,
+            amazonTitle: item.amazonTitle || undefined,
+            amazonSnippet: item.amazonSnippet || undefined,
+            approximatePrice: item.approximate_price || undefined,
+            amazonImages: item.amazonImages || [],
+          }),
         });
 
         const payload = await response.json().catch(() => null);
         results.push({
           name: item.name,
           origin: item.origin,
+          approximatePrice: item.approximate_price,
           amazonUrl: item.amazonUrl,
           amazonAsin: item.amazonAsin,
           amazonUrlDirect: item.amazonUrlDirect,
+          listingPreview: item.listingPreview,
           researchResult: response.ok ? payload : null,
           error: !response.ok ? (payload?.error || `HTTP ${response.status}`) : undefined,
         });
@@ -133,9 +171,11 @@ export function DiscoveryPanel({ nicheId, nicheSlug, onBatchComplete }: Discover
         results.push({
           name: item.name,
           origin: item.origin,
+          approximatePrice: item.approximate_price,
           amazonUrl: item.amazonUrl,
           amazonAsin: item.amazonAsin,
           amazonUrlDirect: item.amazonUrlDirect,
+          listingPreview: item.listingPreview,
           researchResult: null,
           error: err instanceof Error ? err.message : "Network error",
         });
@@ -151,7 +191,15 @@ export function DiscoveryPanel({ nicheId, nicheSlug, onBatchComplete }: Discover
 
   return (
     <div className="space-y-6">
-      <div className="flex gap-3">
+      <ModelSelector
+        task="discover"
+        value={discoverModelId}
+        onChange={(id) => setDiscoverModelId(id)}
+        disabled={discovering || researching}
+        label="Discovery Model"
+      />
+
+      <div className="flex flex-col sm:flex-row gap-3">
         <input
           type="text"
           value={query}
@@ -170,11 +218,18 @@ export function DiscoveryPanel({ nicheId, nicheSlug, onBatchComplete }: Discover
           type="button"
           onClick={handleDiscover}
           disabled={discovering || researching || !query.trim()}
-          className="btn btn-primary"
+          className="btn btn-primary shrink-0"
         >
           {discovering ? "Discovering..." : "Discover"}
         </button>
       </div>
+
+      {lastDiscoverUsage && (
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          Generated with <strong>{lastDiscoverUsage.modelName}</strong> · Est. cost:{" "}
+          <span className="font-mono">${lastDiscoverUsage.cost.toFixed(4)}</span>
+        </p>
+      )}
 
       {error && (
         <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-3">
@@ -198,92 +253,135 @@ export function DiscoveryPanel({ nicheId, nicheSlug, onBatchComplete }: Discover
           </div>
 
           <div className="space-y-3">
-            {suggestions.map((suggestion, index) => (
-              <label
-                key={`${suggestion.name}-${index}`}
-                className={`flex items-start gap-3 p-4 border rounded-lg cursor-pointer transition-colors ${
-                  suggestion.selected
-                    ? "border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-900/20"
-                    : "border-gray-200 dark:border-gray-700"
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={suggestion.selected}
-                  onChange={() => toggleSelection(index)}
-                  className="mt-1"
-                  disabled={researching}
-                />
-                <div className="flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium text-gray-900 dark:text-white">
-                      {suggestion.name}
-                    </span>
-                    {suggestion.alreadyInDb && (
-                      <span className="text-xs px-2 py-0.5 rounded bg-yellow-100 dark:bg-yellow-900/40 text-yellow-800 dark:text-yellow-300 font-medium">
-                        Already in DB
+            {suggestions.map((suggestion, index) => {
+              const lp = suggestion.listingPreview;
+              const estPriceStr = lp?.price != null ? `$${lp.price.toFixed(2)}` : null;
+              const estSizeStr = lp?.weight && lp?.unit ? `${lp.weight} ${lp.unit}` : null;
+
+              return (
+                <label
+                  key={`${suggestion.name}-${index}`}
+                  className={`flex items-start gap-3 p-4 border rounded-lg cursor-pointer transition-colors ${
+                    suggestion.selected
+                      ? "border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-900/20"
+                      : "border-gray-200 dark:border-gray-700"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={suggestion.selected}
+                    onChange={() => toggleSelection(index)}
+                    className="mt-1"
+                    disabled={researching}
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-gray-900 dark:text-white">
+                        {suggestion.name}
                       </span>
-                    )}
-                    {suggestion.amazonAsin && (
-                      <span className="text-xs px-2 py-0.5 rounded bg-green-100 dark:bg-green-900/40 text-green-800 dark:text-green-300 font-mono">
-                        ASIN: {suggestion.amazonAsin}
-                      </span>
+                      {suggestion.alreadyInDb && (
+                        <span className="text-xs px-2 py-0.5 rounded bg-yellow-100 dark:bg-yellow-900/40 text-yellow-800 dark:text-yellow-300 font-medium">
+                          Already in DB
+                        </span>
+                      )}
+                      {suggestion.amazonAsin && (
+                        <span className="text-xs px-2 py-0.5 rounded bg-green-100 dark:bg-green-900/40 text-green-800 dark:text-green-300 font-mono">
+                          ASIN: {suggestion.amazonAsin}
+                        </span>
+                      )}
+                      {(estPriceStr || estSizeStr) && (
+                        <span className="text-xs px-2 py-0.5 rounded bg-sky-100 dark:bg-sky-900/40 text-sky-800 dark:text-sky-300">
+                          {[estPriceStr, estSizeStr].filter(Boolean).join(" · ")}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+                      {[
+                        suggestion.key_attribute || suggestion.steel_type,
+                        suggestion.origin,
+                        suggestion.approximate_price,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </div>
+                    <p className="text-sm text-gray-600 dark:text-gray-300 mt-1">
+                      {suggestion.summary}
+                    </p>
+                    {suggestion.amazonUrl && isSafeHttpUrl(suggestion.amazonUrl) && (
+                      <a
+                        href={suggestion.amazonUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className={`inline-flex items-center gap-1 text-xs mt-2 ${
+                          suggestion.amazonUrlDirect
+                            ? "text-orange-600 dark:text-orange-400 hover:underline font-medium"
+                            : "text-gray-400 dark:text-gray-500 hover:underline italic"
+                        }`}
+                      >
+                        {suggestion.amazonUrlDirect
+                          ? "Tagged Amazon Product Link ↗ (auto-saved on draft)"
+                          : "Search Amazon ↗"}
+                      </a>
                     )}
                   </div>
-                  <div className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                    {[suggestion.key_attribute || suggestion.steel_type, suggestion.origin, suggestion.approximate_price]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </div>
-                  <p className="text-sm text-gray-600 dark:text-gray-300 mt-1">
-                    {suggestion.summary}
-                  </p>
-                  {suggestion.amazonUrl && isSafeHttpUrl(suggestion.amazonUrl) && (
-                    <a
-                      href={suggestion.amazonUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                      className={`inline-flex items-center gap-1 text-xs mt-2 ${
-                        suggestion.amazonUrlDirect
-                          ? "text-orange-600 dark:text-orange-400 hover:underline font-medium"
-                          : "text-gray-400 dark:text-gray-500 hover:underline italic"
-                      }`}
-                    >
-                      {suggestion.amazonUrlDirect
-                        ? "Tagged Amazon Product Link ↗ (auto-saved on draft)"
-                        : "Search Amazon ↗"}
-                    </a>
-                  )}
-                </div>
-              </label>
-            ))}
+                </label>
+              );
+            })}
           </div>
 
-          <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={handleResearchAll}
-              disabled={researching || selectedCount === 0}
-              className="btn btn-primary"
-            >
-              {researching
-                ? `Researching ${progress?.current} of ${progress?.total}...`
-                : `Research & Save ${selectedCount} Draft${selectedCount !== 1 ? "s" : ""}`}
-            </button>
-            {progress && (
-              <span className="text-sm text-gray-500">{progress.currentName}</span>
+          {/* Research & Draft Automation Controls */}
+          <div className="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50/70 dark:bg-gray-800/40 p-4 space-y-4">
+            <ModelSelector
+              task="research"
+              value={researchModelId}
+              onChange={(id) => setResearchModelId(id)}
+              disabled={researching}
+              label="Draft Research & Rating Model"
+            />
+
+            <label className="flex items-center gap-2.5 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoFetchImages}
+                onChange={(e) => setAutoFetchImages(e.target.checked)}
+                disabled={researching}
+              />
+              <span>
+                Auto-fetch best product image to Cloudinary{" "}
+                <span className="text-xs text-gray-500 dark:text-gray-400">
+                  (1 verified photo per draft + price, weight/size &amp; sources)
+                </span>
+              </span>
+            </label>
+
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                onClick={handleResearchAll}
+                disabled={researching || selectedCount === 0}
+                className="btn btn-primary"
+              >
+                {researching
+                  ? `Researching ${progress?.current} of ${progress?.total}...`
+                  : `Research & Save ${selectedCount} Draft${selectedCount !== 1 ? "s" : ""}`}
+              </button>
+              {progress && (
+                <span className="text-sm text-gray-500">
+                  {progress.currentName} (fetching sources, price &amp; image...)
+                </span>
+              )}
+            </div>
+
+            {researching && progress && (
+              <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
+                <div
+                  className="bg-blue-600 h-2 rounded-full transition-all"
+                  style={{ width: `${(progress.current / progress.total) * 100}%` }}
+                />
+              </div>
             )}
           </div>
-
-          {researching && progress && (
-            <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
-              <div
-                className="bg-blue-600 h-2 rounded-full transition-all"
-                style={{ width: `${(progress.current / progress.total) * 100}%` }}
-              />
-            </div>
-          )}
         </>
       )}
     </div>

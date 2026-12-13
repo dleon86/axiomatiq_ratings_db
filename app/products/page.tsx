@@ -29,6 +29,7 @@ async function getProducts(nicheId?: number, status?: string): Promise<ProductLi
           ? Number(r.overall_rating)
           : null,
       listing_count: Number(r.listing_count || 0),
+      source_count: Number(r.source_count || 0),
       has_notes: Boolean(r.has_notes),
       created_at: r.created_at ? new Date(String(r.created_at)).toISOString() : new Date().toISOString(),
     }));
@@ -40,6 +41,7 @@ async function getProducts(nicheId?: number, status?: string): Promise<ProductLi
         COALESCE(NULLIF(p.cloudinary_url, ''), p.images->0->>'url') as image_url,
         (p.ratings->>'overall_rating')::numeric as overall_rating,
         COUNT(pl.id)::int as listing_count,
+        CASE WHEN jsonb_typeof(p.research_data->'sources') = 'array' THEN jsonb_array_length(p.research_data->'sources') ELSE 0 END::int as source_count,
         (p.tasting_notes IS NOT NULL AND TRIM(p.tasting_notes) != '') as has_notes,
         p.created_at
       FROM products p
@@ -58,6 +60,7 @@ async function getProducts(nicheId?: number, status?: string): Promise<ProductLi
         COALESCE(NULLIF(p.cloudinary_url, ''), p.images->0->>'url') as image_url,
         (p.ratings->>'overall_rating')::numeric as overall_rating,
         COUNT(pl.id)::int as listing_count,
+        CASE WHEN jsonb_typeof(p.research_data->'sources') = 'array' THEN jsonb_array_length(p.research_data->'sources') ELSE 0 END::int as source_count,
         (p.tasting_notes IS NOT NULL AND TRIM(p.tasting_notes) != '') as has_notes,
         p.created_at
       FROM products p
@@ -76,6 +79,7 @@ async function getProducts(nicheId?: number, status?: string): Promise<ProductLi
         COALESCE(NULLIF(p.cloudinary_url, ''), p.images->0->>'url') as image_url,
         (p.ratings->>'overall_rating')::numeric as overall_rating,
         COUNT(pl.id)::int as listing_count,
+        CASE WHEN jsonb_typeof(p.research_data->'sources') = 'array' THEN jsonb_array_length(p.research_data->'sources') ELSE 0 END::int as source_count,
         (p.tasting_notes IS NOT NULL AND TRIM(p.tasting_notes) != '') as has_notes,
         p.created_at
       FROM products p
