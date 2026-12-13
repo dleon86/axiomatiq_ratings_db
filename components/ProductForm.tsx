@@ -52,6 +52,8 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [fetchingListing, setFetchingListing] = useState(false);
+  const [listingNotice, setListingNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [rubrics, setRubrics] = useState<RatingRubric[]>([]);
 
@@ -290,6 +292,84 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
     ]);
   };
 
+  const handleAutoFetchListingInfo = async () => {
+    if (!formData.name.trim()) {
+      setError("Enter a product name first to fetch price and size.");
+      return;
+    }
+    setFetchingListing(true);
+    setListingNotice(null);
+    setError(null);
+
+    try {
+      const response = await fetch("/api/listings/auto-find", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productName: formData.name.trim(),
+          nicheSlug: selectedNiche?.slug || "",
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to fetch listing info");
+      }
+
+      const foundPrice = data.price != null ? String(data.price) : "";
+      const foundWeight = data.weight || "";
+      const foundUnit = data.unit || "";
+      const foundAsin = data.asin || "";
+      const foundUrl = data.affiliateUrl || "";
+
+      if (!foundPrice && !foundWeight && !foundAsin) {
+        setListingNotice("No price, size, or direct Amazon listing was found in search snippets.");
+        return;
+      }
+
+      const amazonNetwork = networks.find((n) => n.name.toLowerCase().includes("amazon"));
+      const targetNetworkId = amazonNetwork?.id ?? networks[0]?.id ?? 0;
+
+      setListings((prev) => {
+        const existingIdx = prev.findIndex((l) => l.network_id === targetNetworkId);
+        if (existingIdx >= 0) {
+          const updated = [...prev];
+          const cur = updated[existingIdx];
+          updated[existingIdx] = {
+            ...cur,
+            external_id: cur.external_id || foundAsin,
+            affiliate_url: cur.affiliate_url || foundUrl,
+            current_price: cur.current_price || foundPrice,
+            weight: cur.weight || foundWeight,
+            unit: cur.unit || foundUnit,
+          };
+          return updated;
+        }
+        return [
+          ...prev,
+          {
+            network_id: targetNetworkId,
+            external_id: foundAsin,
+            affiliate_url: foundUrl,
+            current_price: foundPrice,
+            weight: foundWeight,
+            unit: foundUnit,
+          },
+        ];
+      });
+
+      const parts = [
+        foundPrice ? `$${Number(foundPrice).toFixed(2)}` : null,
+        foundWeight && foundUnit ? `${foundWeight} ${foundUnit}` : foundWeight || null,
+        foundAsin ? `ASIN ${foundAsin}` : null,
+      ].filter(Boolean);
+      setListingNotice(`Fetched: ${parts.join(" · ")} — verify values and save when ready.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to fetch listing info");
+    } finally {
+      setFetchingListing(false);
+    }
+  };
+
   const removeListing = (index: number) => {
     setListings((prev) => prev.filter((_, i) => i !== index));
   };
@@ -460,12 +540,27 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
 
       {/* Affiliate Listings */}
       <div className="card">
-        <div className="flex justify-between items-center mb-4">
+        <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
           <h2 className="text-lg font-semibold">Affiliate Listings</h2>
-          <button type="button" onClick={addListing} className="btn btn-secondary text-sm">
-            + Add Listing
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={handleAutoFetchListingInfo}
+              disabled={loading || deleting || fetchingListing || !formData.name.trim()}
+              className="btn btn-primary text-sm"
+            >
+              {fetchingListing ? "Fetching Price & Size..." : "Auto-Fetch Price & Size"}
+            </button>
+            <button type="button" onClick={addListing} className="btn btn-secondary text-sm">
+              + Add Listing
+            </button>
+          </div>
         </div>
+        {listingNotice && (
+          <div className="mb-4 rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/30 px-3 py-2 text-xs text-sky-800 dark:text-sky-300">
+            {listingNotice}
+          </div>
+        )}
         {listings.length === 0 ? (
           <p className="text-gray-500 dark:text-gray-400 text-sm">
             No affiliate listings yet. Paste an Amazon URL above or click &quot;+ Add Listing&quot;.

@@ -67,9 +67,117 @@ export function estimateTaskCostUsd(model: CuratedAiModel, task: AiTaskKey): num
   );
 }
 
+/**
+ * Curated, live-verified model catalog (Dec 2026).
+ * Only surfaces a handful of top models per lab so the selector stays clean.
+ */
 export const CURATED_AI_MODELS: CuratedAiModel[] = [
   // =========================================================================
-  // ANTHROPIC (DIRECT API)
+  // GOOGLE GEMINI (DIRECT API — GEMINI_API_KEY)
+  // =========================================================================
+  {
+    id: "gemini:gemini-3.5-flash-lite",
+    provider: "gemini",
+    apiModelId: "gemini-3.5-flash-lite",
+    lab: "Google",
+    name: "Gemini 3.5 Flash-Lite",
+    inputPricePer1M: 0.3,
+    outputPricePer1M: 2.5,
+    contextWindow: "1M",
+    speed: "very-fast",
+    tooltip:
+      "Google's fast, low-cost workhorse replacing Gemini 2.5 Flash. Native JSON mode + 1M context handles Tavily research dumps cleanly at pennies per 100 drafts.",
+    strengths: ["Native JSON mode", "1M context for Tavily dumps", "Fast batch drafts", "AI Studio free tier"],
+    supportsJsonMode: true,
+    tasks: {
+      discover: { status: "recommended", rank: 1, note: "Best value & speed on Google Direct for catalog discovery." },
+      research: { status: "recommended", rank: 2, note: "Fast, accurate Tavily synthesis & price/unit extraction." },
+      audit: { status: "compatible", rank: 4, note: "Fast and solid; use Gemini 3.5 Flash or Claude Sonnet for richer prose." },
+    },
+  },
+  {
+    id: "gemini:gemini-3.8-flash",
+    provider: "gemini",
+    apiModelId: "gemini-3.8-flash",
+    lab: "Google",
+    name: "Gemini 3.8 Flash",
+    inputPricePer1M: 0.83,
+    outputPricePer1M: 4.13,
+    contextWindow: "1M",
+    speed: "fast",
+    tooltip:
+      "Google's newest flagship Flash tier (Google's recommended successor to Gemini 2.5 Pro). Strong reasoning, nuanced ratings, and crisp writing at half the cost of 3.5 Flash.",
+    strengths: ["Successor to Gemini 2.5 Pro", "Native JSON mode", "1M context", "Great research & prose"],
+    supportsJsonMode: true,
+    tasks: {
+      discover: { status: "recommended", rank: 2, note: "Great balance of speed, accuracy, and cost." },
+      research: { status: "recommended", rank: 1, note: "Top Google Direct value for multi-source Tavily research." },
+      audit: { status: "recommended", rank: 2, note: "Rich, authoritative product descriptions." },
+    },
+  },
+  {
+    id: "gemini:gemini-3.5-flash",
+    provider: "gemini",
+    apiModelId: "gemini-3.5-flash",
+    lab: "Google",
+    name: "Gemini 3.5 Flash",
+    inputPricePer1M: 1.5,
+    outputPricePer1M: 9.0,
+    contextWindow: "1M",
+    speed: "fast",
+    tooltip:
+      "Higher-intelligence Gemini 3.5 model with strong cross-source synthesis and rich editorial writing. Great step-up when weighing conflicting reviews.",
+    strengths: ["Deep cross-source synthesis", "Native JSON mode", "Strong editorial voice"],
+    supportsJsonMode: true,
+    tasks: {
+      discover: { status: "compatible", rank: 4, note: "Thorough suggestions; Flash-Lite is faster & 4x cheaper for simple lists." },
+      research: { status: "recommended", rank: 1, note: "Top Google Direct accuracy for calibrated rubric scoring." },
+      audit: { status: "recommended", rank: 2, note: "Authoritative culinary & blade prose." },
+    },
+  },
+  {
+    id: "gemini:gemini-flash-latest",
+    provider: "gemini",
+    apiModelId: "gemini-flash-latest",
+    lab: "Google",
+    name: "Gemini Flash (Latest Alias)",
+    inputPricePer1M: 0.3,
+    outputPricePer1M: 2.5,
+    contextWindow: "1M",
+    speed: "very-fast",
+    tooltip:
+      "Evergreen Google alias that automatically tracks Google's latest stable Flash release without needing model ID updates.",
+    strengths: ["Auto-updates to latest Flash", "Native JSON mode", "Low cost"],
+    supportsJsonMode: true,
+    tasks: {
+      discover: { status: "recommended", rank: 2, note: "Reliable, future-proof discovery alias." },
+      research: { status: "compatible", rank: 3, note: "Fast Tavily synthesis on Google's latest Flash." },
+      audit: { status: "compatible", rank: 5 },
+    },
+  },
+  {
+    id: "gemini:gemini-3.1-flash-lite",
+    provider: "gemini",
+    apiModelId: "gemini-3.1-flash-lite",
+    lab: "Google",
+    name: "Gemini 3.1 Flash-Lite",
+    inputPricePer1M: 0.25,
+    outputPricePer1M: 1.5,
+    contextWindow: "1M",
+    speed: "very-fast",
+    tooltip:
+      "Ultra-budget Gemini tier ideal for quick brainstorming and massive discovery batches.",
+    strengths: ["Lowest Google Direct cost", "Blazing fast", "Native JSON mode"],
+    supportsJsonMode: true,
+    tasks: {
+      discover: { status: "compatible", rank: 3, note: "Great ultra-budget option for broad product lists." },
+      research: { status: "caution", rank: 7, note: "Very cheap, though 3.5 Flash-Lite scores nuanced reviews better." },
+      audit: { status: "caution", rank: 8, note: "Prose can feel simpler compared to 3.5 Flash or Claude Sonnet." },
+    },
+  },
+
+  // =========================================================================
+  // ANTHROPIC (DIRECT API — ANTHROPIC_API_KEY)
   // =========================================================================
   {
     id: "anthropic:claude-sonnet-4-6",
@@ -86,7 +194,7 @@ export const CURATED_AI_MODELS: CuratedAiModel[] = [
     strengths: ["Best editorial voice", "Accurate source grounding", "Strict JSON reliability"],
     supportsJsonMode: false,
     tasks: {
-      discover: { status: "compatible", rank: 4, note: "Great suggestions, though pricier than Flash/Haiku for simple lists." },
+      discover: { status: "compatible", rank: 4, note: "Great suggestions, though pricier than Haiku/Flash for simple lists." },
       research: { status: "recommended", rank: 1, note: "Top accuracy synthesizing Tavily reviews into calibrated scores." },
       audit: { status: "recommended", rank: 1, note: "Best culinary & craftsmanship prose quality." },
     },
@@ -102,13 +210,13 @@ export const CURATED_AI_MODELS: CuratedAiModel[] = [
     contextWindow: "200K",
     speed: "very-fast",
     tooltip:
-      "Fast, low-cost Claude model with strong instruction following. Great balance of speed, JSON discipline, and Anthropic style.",
+      "Fast, affordable Claude model with sharp instruction following. Great balance of speed, JSON discipline, and Anthropic style.",
     strengths: ["3x cheaper than Sonnet", "Very fast batch drafts", "Clean JSON formatting"],
     supportsJsonMode: false,
     tasks: {
       discover: { status: "recommended", rank: 2, note: "Fast, accurate catalog discovery at 1/3 the cost of Sonnet." },
       research: { status: "compatible", rank: 4, note: "Solid fast research for scaling drafts quickly." },
-      audit: { status: "compatible", rank: 5, note: "Good quick rewrites; Sonnet/Pro have richer editorial flair." },
+      audit: { status: "compatible", rank: 5, note: "Good quick rewrites; Sonnet has richer editorial flair." },
     },
   },
   {
@@ -122,161 +230,137 @@ export const CURATED_AI_MODELS: CuratedAiModel[] = [
     contextWindow: "200K",
     speed: "moderate",
     tooltip:
-      "Flagship Anthropic model for flagship pillar reviews and nuanced comparisons. Overkill for bulk discovery.",
+      "Flagship Anthropic model for hero/pillar reviews and nuanced comparisons. Overkill for bulk discovery.",
     strengths: ["Highest reasoning depth", "Rich editorial nuance"],
     supportsJsonMode: false,
     tasks: {
       discover: { status: "caution", rank: 9, note: "5x more expensive than Sonnet; unnecessary for discovery lists." },
-      research: { status: "caution", rank: 7, note: "Very strong but costly (~$0.12/item) for routine drafts." },
-      audit: { status: "compatible", rank: 3, note: "Premium prose for hero/flagship products." },
+      research: { status: "caution", rank: 8, note: "Very strong but costly (~$0.12/item) for routine drafts." },
+      audit: { status: "compatible", rank: 3, note: "Premium prose for flagship products." },
     },
   },
 
   // =========================================================================
-  // GOOGLE GEMINI (DIRECT API)
+  // OPENROUTER (MULTI-LAB UNIFIED GATEWAY — OPENROUTER_API_KEY)
   // =========================================================================
   {
-    id: "gemini:gemini-2.5-flash",
-    provider: "gemini",
-    apiModelId: "gemini-2.5-flash",
-    lab: "Google",
-    name: "Gemini 2.5 Flash",
-    inputPricePer1M: 0.3,
-    outputPricePer1M: 2.5,
-    contextWindow: "1M",
-    speed: "very-fast",
-    tooltip:
-      "Best price-to-performance workhorse for scaling catalogs. Native JSON mode + 1M context handles huge Tavily research dumps cleanly at pennies per 100 items.",
-    strengths: ["Native JSON mode", "~10x cheaper than Sonnet", "1M context for Tavily dumps", "Free tier in AI Studio"],
-    supportsJsonMode: true,
-    tasks: {
-      discover: { status: "recommended", rank: 1, note: "Best value & speed for discovering real products at scale." },
-      research: { status: "recommended", rank: 2, note: "Outstanding speed + native JSON for Tavily research & price extraction." },
-      audit: { status: "compatible", rank: 4, note: "Fast and solid; upgrade to Pro/Sonnet for top-shelf prose." },
-    },
-  },
-  {
-    id: "gemini:gemini-2.5-pro",
-    provider: "gemini",
-    apiModelId: "gemini-2.5-pro",
-    lab: "Google",
-    name: "Gemini 2.5 Pro",
-    inputPricePer1M: 1.25,
-    outputPricePer1M: 10.0,
-    contextWindow: "1M",
-    speed: "moderate",
-    tooltip:
-      "Google's flagship analytical & writing model. Excellent at cross-checking conflicting Tavily reviews and writing authoritative tasting/blade notes.",
-    strengths: ["Deep cross-source synthesis", "Native JSON mode", "Strong long-form prose"],
-    supportsJsonMode: true,
-    tasks: {
-      discover: { status: "compatible", rank: 5, note: "Thorough suggestions; Flash is much faster for simple lists." },
-      research: { status: "recommended", rank: 3, note: "Great for weighing conflicting expert reviews accurately." },
-      audit: { status: "recommended", rank: 2, note: "Rich editorial writing at lower cost than Claude Sonnet." },
-    },
-  },
-  {
-    id: "gemini:gemini-2.5-flash-lite",
-    provider: "gemini",
-    apiModelId: "gemini-2.5-flash-lite",
-    lab: "Google",
-    name: "Gemini 2.5 Flash-Lite",
-    inputPricePer1M: 0.1,
-    outputPricePer1M: 0.4,
-    contextWindow: "1M",
-    speed: "very-fast",
-    tooltip:
-      "Ultra-low-cost Gemini model ideal for quick brainstorming and massive discovery runs. Less nuanced for detailed editorial reviews.",
-    strengths: ["Ultra cheap (~$0.0005/item)", "Blazing fast", "Native JSON mode"],
-    supportsJsonMode: true,
-    tasks: {
-      discover: { status: "compatible", rank: 3, note: "Great ultra-budget option for broad product ideation." },
-      research: { status: "caution", rank: 8, note: "Fast & cheap, but occasionally flattens subtle rubric scores." },
-      audit: { status: "caution", rank: 8, note: "Prose can feel generic compared to Sonnet or Gemini Pro." },
-    },
-  },
-
-  // =========================================================================
-  // OPENROUTER (MULTI-LAB UNIFIED GATEWAY)
-  // =========================================================================
-  {
-    id: "openrouter:google/gemini-2.5-flash",
+    id: "openrouter:anthropic/claude-haiku-5.5",
     provider: "openrouter",
-    apiModelId: "google/gemini-2.5-flash",
-    lab: "Google",
-    name: "Gemini 2.5 Flash",
-    inputPricePer1M: 0.3,
-    outputPricePer1M: 2.5,
-    contextWindow: "1M",
-    speed: "very-fast",
-    tooltip:
-      "Gemini 2.5 Flash routed via OpenRouter. Ideal budget workhorse for Discovery and batch Tavily Research.",
-    strengths: ["Huge 1M context", "Very low cost", "Great JSON output"],
-    supportsJsonMode: true,
-    tasks: {
-      discover: { status: "recommended", rank: 1, note: "Top value on OpenRouter for high-volume discovery." },
-      research: { status: "recommended", rank: 2, note: "Fast, accurate Tavily synthesis at a fraction of flagship cost." },
-      audit: { status: "compatible", rank: 4, note: "Solid fast editorial drafts." },
-    },
-  },
-  {
-    id: "openrouter:google/gemini-2.5-pro",
-    provider: "openrouter",
-    apiModelId: "google/gemini-2.5-pro",
-    lab: "Google",
-    name: "Gemini 2.5 Pro",
-    inputPricePer1M: 1.25,
-    outputPricePer1M: 10.0,
-    contextWindow: "1M",
-    speed: "moderate",
-    tooltip:
-      "Google's flagship model via OpenRouter. Strong reasoning over messy web sources and detailed review copy.",
-    strengths: ["Strong reasoning", "1M context", "Great editorial prose"],
-    supportsJsonMode: true,
-    tasks: {
-      discover: { status: "compatible", rank: 5 },
-      research: { status: "recommended", rank: 3, note: "Deep synthesis of conflicting reviewer opinions." },
-      audit: { status: "recommended", rank: 2, note: "High-grade editorial writing." },
-    },
-  },
-  {
-    id: "openrouter:anthropic/claude-sonnet-4.6",
-    provider: "openrouter",
-    apiModelId: "anthropic/claude-sonnet-4.6",
+    apiModelId: "anthropic/claude-haiku-5.5",
     lab: "Anthropic",
-    name: "Claude Sonnet 4.6",
-    inputPricePer1M: 3.0,
-    outputPricePer1M: 15.0,
-    contextWindow: "200K",
+    name: "Claude Haiku 5.5",
+    inputPricePer1M: 0.1,
+    outputPricePer1M: 0.5,
+    contextWindow: "1M",
+    speed: "very-fast",
+    tooltip:
+      "Standout value on OpenRouter: next-gen Claude Haiku with a 1M context window at $0.10/$0.50 per 1M tokens. Ideal for scaling Discovery & Research.",
+    strengths: ["Insane value ($0.10/$0.50)", "1M context window", "Very fast", "Clean JSON"],
+    supportsJsonMode: false,
+    tasks: {
+      discover: { status: "recommended", rank: 1, note: "Top value on OpenRouter—pennies per 100 discovery searches." },
+      research: { status: "recommended", rank: 2, note: "Fast, sharp Tavily synthesis at ultra-low cost." },
+      audit: { status: "compatible", rank: 4, note: "Great budget editorial rewrites." },
+    },
+  },
+  {
+    id: "openrouter:anthropic/claude-sonnet-5.5",
+    provider: "openrouter",
+    apiModelId: "anthropic/claude-sonnet-5.5",
+    lab: "Anthropic",
+    name: "Claude Sonnet 5.5",
+    inputPricePer1M: 2.0,
+    outputPricePer1M: 10.0,
+    contextWindow: "1M",
     speed: "fast",
     tooltip:
-      "Anthropic's flagship writing & synthesis model via OpenRouter—same quality under unified OpenRouter billing.",
-    strengths: ["Top prose quality", "Calibrated scoring", "Reliable JSON"],
+      "Latest Claude Sonnet on OpenRouter (cheaper than 4.6 with a 1M context window). Top tier for calibrated ratings and evocative product copy.",
+    strengths: ["Best editorial prose", "1M context", "Cheaper than Sonnet 4.6"],
     supportsJsonMode: false,
     tasks: {
       discover: { status: "compatible", rank: 4 },
-      research: { status: "recommended", rank: 1, note: "Best overall accuracy for Tavily research & scoring." },
-      audit: { status: "recommended", rank: 1, note: "Best writing style for TasteMongers & EdgeMongers." },
+      research: { status: "recommended", rank: 1, note: "Best overall OpenRouter accuracy for Tavily synthesis & scoring." },
+      audit: { status: "recommended", rank: 1, note: "Flagship writing quality for TasteMongers & EdgeMongers." },
     },
   },
   {
-    id: "openrouter:anthropic/claude-haiku-4.5",
+    id: "openrouter:google/gemini-3.5-flash-lite",
     provider: "openrouter",
-    apiModelId: "anthropic/claude-haiku-4.5",
-    lab: "Anthropic",
-    name: "Claude Haiku 4.5",
-    inputPricePer1M: 1.0,
-    outputPricePer1M: 5.0,
-    contextWindow: "200K",
+    apiModelId: "google/gemini-3.5-flash-lite",
+    lab: "Google",
+    name: "Gemini 3.5 Flash-Lite",
+    inputPricePer1M: 0.3,
+    outputPricePer1M: 2.5,
+    contextWindow: "1M",
     speed: "very-fast",
     tooltip:
-      "Fast, crisp Claude model via OpenRouter—great when you want Anthropic quality on a tighter budget.",
-    strengths: ["Fast responses", "Clean structured JSON", "Good product knowledge"],
-    supportsJsonMode: false,
+      "Google's fast Gemini 3.5 Flash-Lite routed through OpenRouter. Handles big Tavily dumps cleanly with native JSON mode.",
+    strengths: ["1M context", "Low cost", "Strict JSON mode"],
+    supportsJsonMode: true,
     tasks: {
-      discover: { status: "recommended", rank: 2, note: "Quick, trustworthy product discovery." },
-      research: { status: "compatible", rank: 4 },
+      discover: { status: "recommended", rank: 2, note: "Fast, reliable Google discovery via OpenRouter." },
+      research: { status: "recommended", rank: 3, note: "Strong speed & structured price/unit extraction." },
       audit: { status: "compatible", rank: 5 },
+    },
+  },
+  {
+    id: "openrouter:google/gemini-3.8-flash",
+    provider: "openrouter",
+    apiModelId: "google/gemini-3.8-flash",
+    lab: "Google",
+    name: "Gemini 3.8 Flash",
+    inputPricePer1M: 0.83,
+    outputPricePer1M: 4.13,
+    contextWindow: "1M",
+    speed: "fast",
+    tooltip:
+      "Google's newest high-capability Flash model on OpenRouter (recommended by Google as the successor to Gemini 2.5 Pro).",
+    strengths: ["Successor to Gemini 2.5 Pro", "1M context", "Strong reasoning & prose"],
+    supportsJsonMode: true,
+    tasks: {
+      discover: { status: "compatible", rank: 3 },
+      research: { status: "recommended", rank: 2, note: "Excellent cross-source synthesis at under half Sonnet's cost." },
+      audit: { status: "recommended", rank: 2, note: "Strong editorial copy with great detail." },
+    },
+  },
+  {
+    id: "openrouter:openai/gpt-5.6-luna",
+    provider: "openrouter",
+    apiModelId: "openai/gpt-5.6-luna",
+    lab: "OpenAI",
+    name: "GPT-5.6 Luna",
+    inputPricePer1M: 0.2,
+    outputPricePer1M: 1.2,
+    contextWindow: "1M",
+    speed: "very-fast",
+    tooltip:
+      "Fast, low-cost OpenAI 5.6 model with 1M context and rock-solid JSON mode. Excellent budget workhorse for Discovery and batch research.",
+    strengths: ["Strict JSON mode", "1M context", "Very affordable ($0.20/$1.20)"],
+    supportsJsonMode: true,
+    tasks: {
+      discover: { status: "recommended", rank: 2, note: "Great retail catalog knowledge + cheap strict JSON." },
+      research: { status: "compatible", rank: 4, note: "Reliable Tavily extraction and price/size parsing." },
+      audit: { status: "compatible", rank: 5 },
+    },
+  },
+  {
+    id: "openrouter:openai/gpt-5.6-terra",
+    provider: "openrouter",
+    apiModelId: "openai/gpt-5.6-terra",
+    lab: "OpenAI",
+    name: "GPT-5.6 Terra",
+    inputPricePer1M: 2.0,
+    outputPricePer1M: 12.0,
+    contextWindow: "1M",
+    speed: "fast",
+    tooltip:
+      "OpenAI's balanced flagship tier via OpenRouter. Strong product knowledge, consistent ratings, and polished copy.",
+    strengths: ["Flagship OpenAI quality", "Strict JSON mode", "1M context"],
+    supportsJsonMode: true,
+    tasks: {
+      discover: { status: "compatible", rank: 5 },
+      research: { status: "compatible", rank: 3, note: "Strong consensus synthesis across mixed reviews." },
+      audit: { status: "recommended", rank: 3, note: "Clean, authoritative product descriptions." },
     },
   },
   {
@@ -290,33 +374,13 @@ export const CURATED_AI_MODELS: CuratedAiModel[] = [
     contextWindow: "128K",
     speed: "very-fast",
     tooltip:
-      "Dependable, ultra-affordable OpenAI workhorse with strict JSON mode. Great for high-volume Discovery & structured extraction.",
+      "Proven, ultra-affordable OpenAI workhorse with strict JSON mode. Reliable fallback for high-volume Discovery.",
     strengths: ["Rock-solid JSON mode", "Very cheap ($0.15/$0.60)", "Fast"],
     supportsJsonMode: true,
     tasks: {
-      discover: { status: "recommended", rank: 3, note: "Cheap, reliable JSON discovery with broad consumer catalog knowledge." },
-      research: { status: "compatible", rank: 5, note: "Reliable extraction; slightly less nuanced ratings than Sonnet/Pro." },
-      audit: { status: "caution", rank: 7, note: "Tends toward formulaic 'AI-sounding' review prose." },
-    },
-  },
-  {
-    id: "openrouter:openai/gpt-4o",
-    provider: "openrouter",
-    apiModelId: "openai/gpt-4o",
-    lab: "OpenAI",
-    name: "GPT-4o",
-    inputPricePer1M: 2.5,
-    outputPricePer1M: 10.0,
-    contextWindow: "128K",
-    speed: "fast",
-    tooltip:
-      "Well-rounded OpenAI generalist with strong retail/product knowledge and strict JSON adherence.",
-    strengths: ["Broad product catalog knowledge", "Strict JSON mode", "Consistent"],
-    supportsJsonMode: true,
-    tasks: {
-      discover: { status: "compatible", rank: 6 },
-      research: { status: "compatible", rank: 4, note: "Consistent Tavily synthesis & price/unit extraction." },
-      audit: { status: "compatible", rank: 3, note: "Strong, crisp product descriptions." },
+      discover: { status: "compatible", rank: 3 },
+      research: { status: "compatible", rank: 6 },
+      audit: { status: "caution", rank: 7, note: "Tends toward generic 'AI-sounding' review copy." },
     },
   },
   {
@@ -325,18 +389,18 @@ export const CURATED_AI_MODELS: CuratedAiModel[] = [
     apiModelId: "deepseek/deepseek-chat",
     lab: "DeepSeek",
     name: "DeepSeek V3",
-    inputPricePer1M: 0.25,
-    outputPricePer1M: 0.38,
-    contextWindow: "128K",
+    inputPricePer1M: 0.32,
+    outputPricePer1M: 0.89,
+    contextWindow: "163K",
     speed: "fast",
     tooltip:
-      "Remarkably capable open-weights model at rock-bottom token pricing. Great budget alternative for Research & Discovery.",
-    strengths: ["Lowest cost for quality", "Strong comprehension", "JSON compatible"],
+      "Capable open-weights model at low token pricing. Strong budget option for Research & Discovery.",
+    strengths: ["Low cost", "Strong comprehension", "JSON compatible"],
     supportsJsonMode: true,
     tasks: {
-      discover: { status: "compatible", rank: 4, note: "Very cheap; occasionally less current on niche US retail SKUs." },
-      research: { status: "compatible", rank: 5, note: "Excellent budget Tavily synthesizer." },
-      audit: { status: "compatible", rank: 6, note: "Good value for bulk drafts." },
+      discover: { status: "compatible", rank: 5, note: "Cheap; occasionally less current on niche US retail SKUs." },
+      research: { status: "compatible", rank: 5, note: "Good budget Tavily synthesizer." },
+      audit: { status: "compatible", rank: 6 },
     },
   },
   {
@@ -345,84 +409,85 @@ export const CURATED_AI_MODELS: CuratedAiModel[] = [
     apiModelId: "meta-llama/llama-3.3-70b-instruct",
     lab: "Meta",
     name: "Llama 3.3 70B Instruct",
-    inputPricePer1M: 0.12,
-    outputPricePer1M: 0.3,
+    inputPricePer1M: 0.59,
+    outputPricePer1M: 0.79,
     contextWindow: "131K",
     speed: "fast",
     tooltip:
-      "Fast open-source 70B model on OpenRouter. Very cheap for simple extraction, though less consistent on nuanced culinary/blade reviews.",
-    strengths: ["Ultra low cost", "Open weights", "Fast inference"],
+      "Open-weights 70B model on OpenRouter. Decent budget extraction, though Haiku 5.5 and Flash-Lite outperform it for less money.",
+    strengths: ["Open weights", "Fast inference"],
     supportsJsonMode: true,
     tasks: {
-      discover: { status: "compatible", rank: 7, note: "Good budget option; verify suggested SKUs exist." },
+      discover: { status: "compatible", rank: 7 },
       research: { status: "caution", rank: 8, note: "Occasionally drifts from strict rubric scales on noisy Tavily results." },
       audit: { status: "caution", rank: 8, note: "Simpler prose compared to Claude/Gemini." },
     },
   },
+
   // =========================================================================
-  // WORKFLOW-INCOMPATIBLE EXAMPLES (Flagged RED with explanation)
+  // WORKFLOW-INCOMPATIBLE MODELS (Live on OpenRouter, flagged RED with reasons)
   // =========================================================================
   {
-    id: "openrouter:deepseek/deepseek-r1",
+    id: "openrouter:openai/gpt-5.5-pro",
     provider: "openrouter",
-    apiModelId: "deepseek/deepseek-r1",
-    lab: "DeepSeek",
-    name: "DeepSeek R1 (Reasoning)",
-    inputPricePer1M: 0.55,
-    outputPricePer1M: 2.19,
-    contextWindow: "128K",
+    apiModelId: "openai/gpt-5.5-pro",
+    lab: "OpenAI",
+    name: "GPT-5.5 Pro (Heavy Reasoning)",
+    inputPricePer1M: 30.0,
+    outputPricePer1M: 180.0,
+    contextWindow: "200K",
     speed: "slow",
     tooltip:
-      "Deep chain-of-thought reasoning model. Emits verbose <think> blocks and takes 20–50s per item, which conflicts with Tavily batch pipelines and strict JSON parsing.",
-    strengths: ["Math & code logic (not ideal for Tavily catalog pipelines)"],
+      "Heavy deep-reasoning tier at $30/$180 per 1M tokens. Very slow thinking latency risks 60s Vercel serverless timeouts during batch Tavily pipelines.",
+    strengths: ["Extreme STEM research only (poor fit for product cataloging)"],
     supportsJsonMode: false,
     tasks: {
       discover: {
         status: "incompatible",
-        rank: 90,
-        note: "Not suited for Discovery: slow reasoning chains risk 60s Vercel timeouts and often wrap output in <think> tags that break JSON.",
+        rank: 92,
+        note: "Not suited for Discovery: $30/$180 pricing (~$0.25/search) and long reasoning latency risk Vercel 60s timeouts.",
       },
       research: {
         status: "incompatible",
-        rank: 90,
-        note: "Not suited for Tavily Research: high latency in batch mode + verbose thinking tokens frequently break strict JSON schema extraction.",
+        rank: 92,
+        note: "Not suited for Tavily batch Research: high latency risks timeouts and costs ~50x more than Sonnet/Flash.",
       },
       audit: {
         status: "incompatible",
-        rank: 90,
-        note: "Over-thinks short editorial copy, slows batch audits, and risks malformed JSON.",
+        rank: 92,
+        note: "Massive cost/latency overkill for short editorial copy; use Claude Sonnet 5.5 or Gemini 3.8 Flash.",
       },
     },
   },
   {
-    id: "openrouter:openai/o1",
+    id: "openrouter:openai/gpt-5.6-cyber",
     provider: "openrouter",
-    apiModelId: "openai/o1",
+    apiModelId: "openai/gpt-5.6-cyber",
     lab: "OpenAI",
-    name: "OpenAI o1 (Reasoning)",
-    inputPricePer1M: 15.0,
-    outputPricePer1M: 60.0,
+    name: "GPT-5.6 Cyber (Domain-Specialized)",
+    inputPricePer1M: 12.5,
+    outputPricePer1M: 75.0,
     contextWindow: "200K",
     speed: "slow",
     tooltip:
-      "Heavy STEM reasoning model. Very expensive, slow, and poorly matched to fast Tavily web-extraction and catalog workflows.",
-    strengths: ["Complex algorithmic reasoning (poor fit for product cataloging)"],
+      "Cybersecurity-specialized reasoning model. Expensive and tuned for vulnerability analysis rather than consumer product research or culinary/gear reviews.",
+    strengths: ["Security auditing only (not suited for consumer catalog workflows)"],
     supportsJsonMode: false,
     tasks: {
       discover: {
         status: "incompatible",
         rank: 95,
-        note: "Not suited for Discovery: $15/$60 pricing and slow reasoning latency risk Vercel function timeouts.",
+        note: "Not suited for Discovery: cybersecurity-specialized model at $12.50/$75 with poor retail ROI.",
       },
       research: {
         status: "incompatible",
         rank: 95,
-        note: "Not suited for Tavily Research: slow hidden reasoning burns budget and risks 60s timeout during batch runs.",
+        note: "Not suited for Tavily product research: slow, expensive, and domain-mismatched.",
       },
       audit: {
         status: "incompatible",
         rank: 95,
-        note: "Too slow and costly for editorial content audits; use Claude Sonnet or Gemini Pro instead.",
+        note: "Not suited for editorial prose; pick Claude Sonnet or Gemini Flash instead.",
       },
     },
   },
@@ -432,13 +497,13 @@ export const CURATED_AI_MODELS: CuratedAiModel[] = [
     apiModelId: "meta-llama/llama-3.2-3b-instruct",
     lab: "Meta",
     name: "Llama 3.2 3B Instruct",
-    inputPricePer1M: 0.02,
-    outputPricePer1M: 0.02,
-    contextWindow: "128K",
+    inputPricePer1M: 0.05,
+    outputPricePer1M: 0.33,
+    contextWindow: "131K",
     speed: "very-fast",
     tooltip:
       "Tiny 3B parameter model. Frequently drops JSON keys, invents nonexistent products, and misreads multi-source Tavily snippets.",
-    strengths: ["Tiny toy classification only (unreliable for structured research)"],
+    strengths: ["Tiny classification only (unreliable for structured research)"],
     supportsJsonMode: false,
     tasks: {
       discover: {
@@ -478,7 +543,6 @@ export function findCuratedModel(modelId?: string | null): CuratedAiModel | null
 export function getDefaultModelForTask(task: AiTaskKey): CuratedAiModel {
   const configured = getConfiguredProviders();
 
-  // Sort curated models by rank for this task, skipping incompatible models
   const ranked = [...CURATED_AI_MODELS]
     .filter((m) => m.tasks[task].status !== "incompatible")
     .sort((a, b) => a.tasks[task].rank - b.tasks[task].rank);

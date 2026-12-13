@@ -128,17 +128,13 @@ async function callGemini(
   )}:generateContent`;
 
   const generationConfig: Record<string, unknown> = {
-    maxOutputTokens: maxTokens,
+    // Give Gemini 3.x models plenty of output headroom so internal thinking tokens never truncate JSON
+    maxOutputTokens: Math.max(maxTokens, 4096),
     temperature: 0.4,
   };
 
   if (jsonMode && model.supportsJsonMode) {
     generationConfig.responseMimeType = "application/json";
-  }
-
-  // Keep Gemini 2.5 Flash fast & budget-friendly by disabling unnecessary thinking tokens on structured extraction
-  if (model.apiModelId.includes("2.5-flash") && !model.apiModelId.includes("pro")) {
-    generationConfig.thinkingConfig = { thinkingBudget: 0 };
   }
 
   const response = await fetch(endpoint, {
@@ -324,7 +320,7 @@ export function formatProviderAiError(error: unknown, fallback: string): string 
     return "Gemini API rate limit or free-tier quota exceeded. Wait a moment or try another model.";
   }
   if (lower.includes("gemini api error (404)")) {
-    return "Selected Gemini model was not found on Google's API. Try Gemini 2.5 Flash or Pro.";
+    return "Selected Gemini model is unavailable or retired on Google's API. Try Gemini 3.5 Flash-Lite or Gemini 3.5 Flash.";
   }
 
   // OpenRouter

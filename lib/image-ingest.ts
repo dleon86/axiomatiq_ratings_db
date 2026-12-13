@@ -29,6 +29,32 @@ const JUNK_IMAGE_PATTERNS = [
   /gravatar\.com/i,
 ];
 
+const IRRELEVANT_CONTEXT_PATTERNS = [
+  /\b(map|chart|graph|diagram|flag|coat of arms|portrait|headshot|author|profile|youtube|podcast|infographic|pdf|newsletter)\b/i,
+];
+
+const STOP_WORDS = new Set([
+  "the",
+  "and",
+  "for",
+  "with",
+  "from",
+  "de",
+  "du",
+  "la",
+  "le",
+  "les",
+  "des",
+  "aoc",
+  "aop",
+  "dop",
+  "igp",
+  "cheese",
+  "knife",
+  "knives",
+  "chef",
+]);
+
 export interface IngestedImage {
   url: string;
   publicId: string;
@@ -37,22 +63,29 @@ export interface IngestedImage {
   sourceUrl: string;
 }
 
+export interface RankedImageCandidate {
+  url: string;
+  description?: string;
+  source: "amazon" | "web";
+  relevanceScore: number;
+}
+
 function isPrivateIp(ip: string): boolean {
   if (net.isIPv4(ip)) {
     const parts = ip.split(".").map(Number);
     const [a, b] = parts;
     if (a === 0 || a === 10 || a === 127) return true;
-    if (a === 169 && b === 254) return true; // link-local / cloud metadata
+    if (a === 169 && b === 254) return true;
     if (a === 172 && b >= 16 && b <= 31) return true;
     if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
-    if (a >= 224) return true; // multicast / reserved
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
     return false;
   }
   if (net.isIPv6(ip)) {
     const lower = ip.toLowerCase();
     if (lower === "::1" || lower === "::") return true;
-    if (lower.startsWith("fc") || lower.startsWith("fd")) return true; // ULA
+    if (lower.startsWith("fc") || lower.startsWith("fd")) return true;
     if (
       lower.startsWith("fe80") ||
       lower.startsWith("fe9") ||
@@ -122,6 +155,89 @@ export function isLikelyProductImageUrl(rawUrl: string, description?: string): b
     return false;
   }
   return true;
+}
+
+function tokenizeProductName(name?: string): string[] {
+  if (!name) return [];
+  return name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 3 && !STOP_WORDS.has(t));
+}
+
+export function rankProductImageCandidates(params: {
+  candidates: Array<{ url: string; description?: string; source?: "amazon" | "web" }>;
+  productName?: string;
+  niche?: string;
+  limit?: number;
+}): RankedImageCandidate[] {
+  const tokens = tokenizeProductName(params.productName);
+  const nicheTokens = tokenizeProductName(params.niche);
+  const seen = new Set<string>();
+  const ranked: RankedImageCandidate[] = [];
+
+  for (const c of params.candidates) {
+    if (!c?.url || !isLikelyProductImageUrl(c.url, c.description)) continue;
+    const normUrl = normalizeCandidateImageUrl(c.url);
+    if (seen.has(normUrl)) continue;
+    seen.add(normUrl);
+
+    const hay = `${normUrl} ${c.description || ""}`
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+
+    let score = 0;
+
+    // Strong boost for verified Amazon product CDN image
+    if (/^https:\/\/m\.media-amazon\.com\/images\/I\//i.test(normUrl)) {
+      score += 5;
+    } else if (c.source === "amazon") {
+      score += 2;
+    }
+
+    // Token matches from the actual product name (e.g. "beaufort", "alpage", "tojiro")
+    let productHits = 0;
+    for (const token of tokens) {
+      if (hay.includes(token)) {
+        productHits++;
+        score += 3;
+      }
+    }
+
+    // Niche word matches in description/url
+    for (const nt of nicheTokens) {
+      if (hay.includes(nt)) score += 1;
+    }
+
+    // Penalize maps, charts, portraits, flags, or irrelevant editorial art
+    if (IRRELEVANT_CONTEXT_PATTERNS.some((rx) => rx.test(hay))) {
+      score -= 6;
+    }
+
+    // Penalize non-Amazon images that have a description yet zero product-name token matches
+    if (
+      tokens.length > 0 &&
+      productHits === 0 &&
+      c.source !== "amazon" &&
+      !/^https:\/\/m\.media-amazon\.com\/images\/I\//i.test(normUrl)
+    ) {
+      score -= 2;
+    }
+
+    ranked.push({
+      url: normUrl,
+      description: c.description,
+      source: c.source === "amazon" ? "amazon" : "web",
+      relevanceScore: score,
+    });
+  }
+
+  return ranked
+    .sort((a, b) => b.relevanceScore - a.relevanceScore)
+    .slice(0, params.limit ?? 12);
 }
 
 async function fetchWithSafeRedirects(initialUrl: string): Promise<Response> {
@@ -200,7 +316,6 @@ export async function ingestSingleImageToCloudinary(params: {
     const { width, height } = uploaded;
     const aspect = width > 0 && height > 0 ? Math.max(width / height, height / width) : 99;
     if (width < 220 || height < 180 || aspect > 3.8) {
-      // Clean up low-res icon or extreme skinny banner immediately
       if (uploaded.publicId) {
         await deleteImage(uploaded.publicId).catch(() => {});
       }
@@ -221,7 +336,9 @@ export async function ingestBestProductImages(params: {
   candidates: Array<{ url: string; description?: string; source?: "amazon" | "web" }>;
   folder: string;
   namePrefix?: string;
+  productName?: string;
   maxImages?: number;
+  requireRelevant?: boolean;
 }): Promise<{ uploaded: IngestedImage[]; attempted: number }> {
   const maxImages = params.maxImages ?? 1;
   const safeFolder =
@@ -236,25 +353,12 @@ export async function ingestBestProductImages(params: {
         .slice(0, 60)
     : undefined;
 
-  // Deduplicate & prioritize Amazon product images and descriptive web photos
-  const seen = new Set<string>();
-  const ranked = [...params.candidates]
-    .filter((c) => {
-      if (!c?.url || !isLikelyProductImageUrl(c.url, c.description)) return false;
-      const norm = normalizeCandidateImageUrl(c.url);
-      if (seen.has(norm)) return false;
-      seen.add(norm);
-      return true;
-    })
-    .sort((a, b) => {
-      const score = (c: { url: string; source?: string }) => {
-        if (/^https:\/\/m\.media-amazon\.com\/images\/I\//i.test(c.url)) return 3;
-        if (c.source === "amazon") return 2;
-        return 1;
-      };
-      return score(b) - score(a);
-    })
-    .slice(0, 6);
+  const ranked = rankProductImageCandidates({
+    candidates: params.candidates,
+    productName: params.productName,
+    niche: params.folder,
+    limit: 6,
+  }).filter((c) => (!params.requireRelevant ? true : c.relevanceScore >= 2));
 
   const uploaded: IngestedImage[] = [];
   let attempted = 0;

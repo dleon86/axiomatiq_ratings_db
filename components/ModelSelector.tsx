@@ -83,10 +83,10 @@ export function ModelSelector({
         if (cancelled || !payload) return;
         setData(payload);
 
-        // Hydrate saved preference from localStorage if available & configured
+        // Hydrate saved preference from localStorage if available & configured (v2 clears retired 2.5 IDs)
         let stored: string | null = null;
         try {
-          stored = window.localStorage.getItem(`axiomatiq_ai_model_${task}`);
+          stored = window.localStorage.getItem(`axiomatiq_ai_model_v2_${task}`);
         } catch {
           // ignore storage errors
         }
@@ -121,7 +121,7 @@ export function ModelSelector({
   const handleSelect = (model: ResolvedAiModel) => {
     if (!model.available) return;
     try {
-      window.localStorage.setItem(`axiomatiq_ai_model_${task}`, model.id);
+      window.localStorage.setItem(`axiomatiq_ai_model_v2_${task}`, model.id);
     } catch {
       // ignore
     }

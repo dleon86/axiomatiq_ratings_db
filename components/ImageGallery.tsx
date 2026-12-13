@@ -1,12 +1,19 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import Image from "next/image";
 
 export interface ProductImage {
   url: string;
   publicId: string;
   sort_order: number;
+}
+
+interface CandidateImage {
+  url: string;
+  description?: string;
+  source: "amazon" | "web";
+  relevanceScore: number;
 }
 
 interface ImageGalleryProps {
@@ -30,8 +37,128 @@ export function ImageGallery({
   const [uploading, setUploading] = useState(false);
   const [findingAuto, setFindingAuto] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [suggestPicker, setSuggestPicker] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Ordered Multi-Select Image Picker Modal State
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [searchingCandidates, setSearchingCandidates] = useState(false);
+  const [candidates, setCandidates] = useState<CandidateImage[]>([]);
+  const [brokenUrls, setBrokenUrls] = useState<Set<string>>(new Set());
+  const [selectedQueue, setSelectedQueue] = useState<string[]>([]);
+  const [prependSelected, setPrependSelected] = useState(false);
+  const [uploadingSelected, setUploadingSelected] = useState(false);
+
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !uploadingSelected) {
+        setPickerOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pickerOpen, uploadingSelected]);
+
+  const openImagePicker = async () => {
+    if (!productName?.trim()) {
+      setError("Enter a product name first to search for images.");
+      return;
+    }
+    setPickerOpen(true);
+    setSearchingCandidates(true);
+    setCandidates([]);
+    setBrokenUrls(new Set());
+    setSelectedQueue([]);
+    setPrependSelected(images.length === 0);
+    setError(null);
+    setSuggestPicker(false);
+
+    try {
+      const response = await fetch("/api/images/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productName: productName.trim(),
+          nicheSlug: folder,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Image search failed");
+      }
+      setCandidates(Array.isArray(data.candidates) ? data.candidates : []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Image search failed");
+    } finally {
+      setSearchingCandidates(false);
+    }
+  };
+
+  const toggleCandidateInQueue = (url: string) => {
+    setSelectedQueue((prev) => {
+      const idx = prev.indexOf(url);
+      if (idx >= 0) {
+        // Deselecting shifts all subsequent items up the queue automatically
+        return prev.filter((item) => item !== url);
+      }
+      if (prev.length >= 10) return prev;
+      return [...prev, url];
+    });
+  };
+
+  const handleUploadSelectedQueue = async () => {
+    if (selectedQueue.length === 0) return;
+    setUploadingSelected(true);
+    setError(null);
+
+    try {
+      const response = await fetch("/api/images/fetch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          urls: selectedQueue,
+          folder,
+          namePrefix,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to upload selected images");
+      }
+
+      const results = Array.isArray(data.results) ? data.results : [];
+      const fetchErrors = Array.isArray(data.errors) ? data.errors : [];
+
+      if (results.length > 0) {
+        const uploadedImgs: ProductImage[] = results.map(
+          (r: { url: string; publicId: string }, i: number) => ({
+            url: r.url,
+            publicId: r.publicId,
+            sort_order: i,
+          })
+        );
+
+        const merged = prependSelected
+          ? [...uploadedImgs, ...images]
+          : [...images, ...uploadedImgs];
+
+        onImagesChange(merged.map((img, i) => ({ ...img, sort_order: i })));
+        setPickerOpen(false);
+      }
+
+      if (fetchErrors.length > 0) {
+        setError(
+          `Some selected images couldn't be downloaded (${fetchErrors.length}/${selectedQueue.length}). Try picking different candidates or uploading a file.`
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      setUploadingSelected(false);
+    }
+  };
 
   const handleAutoFindImage = async () => {
     if (!productName?.trim()) {
@@ -40,6 +167,7 @@ export function ImageGallery({
     }
     setFindingAuto(true);
     setError(null);
+    setSuggestPicker(false);
     try {
       const response = await fetch("/api/images/auto-find", {
         method: "POST",
@@ -64,11 +192,16 @@ export function ImageGallery({
           })
         );
         onImagesChange([...images, ...newImages]);
-      } else if (data.message) {
-        setError(data.message);
+      } else {
+        setError(
+          data.message ||
+            "Couldn't confidently auto-pick an image. Open the Image Picker to choose manually."
+        );
+        setSuggestPicker(true);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Auto image search failed");
+      setSuggestPicker(true);
     } finally {
       setFindingAuto(false);
     }
@@ -80,7 +213,6 @@ export function ImageGallery({
       setUploading(true);
       setError(null);
 
-      // Accumulate locally so uploading multiple files never overwrites previous uploads
       let current = [...images];
       const failed: string[] = [];
 
@@ -213,7 +345,6 @@ export function ImageGallery({
       .map((img, i) => ({ ...img, sort_order: i }));
     onImagesChange(updated);
 
-    // Best-effort Cloudinary cleanup if we own the publicId
     if (target?.publicId) {
       fetch("/api/cloudinary/upload", {
         method: "DELETE",
@@ -230,6 +361,8 @@ export function ImageGallery({
     [updated[index], updated[newIndex]] = [updated[newIndex], updated[index]];
     onImagesChange(updated.map((img, i) => ({ ...img, sort_order: i })));
   };
+
+  const visibleCandidates = candidates.filter((c) => !brokenUrls.has(c.url));
 
   return (
     <div className="space-y-4">
@@ -252,7 +385,7 @@ export function ImageGallery({
                   </span>
                 )}
               </div>
-              <div className="absolute -top-2 -right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+              <div className="absolute -top-2 -right-2 flex gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
                 {index > 0 && (
                   <button
                     type="button"
@@ -287,7 +420,7 @@ export function ImageGallery({
         </div>
       )}
 
-      {/* File upload drop zone */}
+      {/* File upload drop zone + Auto-Fetch & Visual Picker */}
       <div
         onDrop={handleDrop}
         onDragOver={handleDragOver}
@@ -307,7 +440,7 @@ export function ImageGallery({
           disabled={disabled || uploading}
           className="hidden"
         />
-        <p className="text-sm text-gray-500 dark:text-gray-400 mb-2">
+        <p className="text-sm text-gray-500 dark:text-gray-400 mb-3">
           Drag &amp; drop images here, or
         </p>
         <div className="flex flex-wrap justify-center gap-2">
@@ -320,14 +453,24 @@ export function ImageGallery({
             {uploading ? "Uploading..." : "Choose Files"}
           </button>
           {productName !== undefined && (
-            <button
-              type="button"
-              onClick={handleAutoFindImage}
-              disabled={disabled || uploading || findingAuto || !productName.trim()}
-              className="btn btn-primary text-sm"
-            >
-              {findingAuto ? "Finding Image..." : "Find Image Automatically"}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handleAutoFindImage}
+                disabled={disabled || uploading || findingAuto || !productName.trim()}
+                className="btn btn-secondary text-sm"
+              >
+                {findingAuto ? "Finding Best..." : "Auto-Pick Best Image"}
+              </button>
+              <button
+                type="button"
+                onClick={openImagePicker}
+                disabled={disabled || uploading || findingAuto || !productName.trim()}
+                className="btn btn-primary text-sm"
+              >
+                Browse &amp; Pick Images
+              </button>
+            </>
           )}
         </div>
         <p className="mt-2 text-xs text-gray-400 dark:text-gray-500">
@@ -362,7 +505,218 @@ export function ImageGallery({
         </div>
       </details>
 
-      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {error && (
+        <div className="flex flex-wrap items-center gap-3 text-sm text-red-600 dark:text-red-400">
+          <span>{error}</span>
+          {suggestPicker && productName?.trim() && (
+            <button
+              type="button"
+              onClick={openImagePicker}
+              className="text-xs font-medium px-2.5 py-1 rounded bg-blue-600 text-white hover:bg-blue-700"
+            >
+              Open Image Picker
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Ordered Multi-Select Image Picker Modal */}
+      {pickerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 sm:p-6"
+          onClick={() => !uploadingSelected && setPickerOpen(false)}
+        >
+          <div
+            className="bg-white dark:bg-gray-900 rounded-xl shadow-2xl border border-gray-200 dark:border-gray-700 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="px-5 py-4 border-b border-gray-200 dark:border-gray-700 flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
+                  Pick Product Images · {productName}
+                </h3>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                  Click images in order of preference. <strong>#1</strong> becomes the main image—deselecting any photo shifts the rest up the queue automatically.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={uploadingSelected}
+                onClick={() => setPickerOpen(false)}
+                aria-label="Close image picker"
+                className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-xl leading-none px-1"
+              >
+                &times;
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="flex-1 overflow-y-auto p-5">
+              {searchingCandidates ? (
+                <div className="py-16 text-center text-sm text-gray-500 dark:text-gray-400">
+                  Searching Amazon &amp; web for product images...
+                </div>
+              ) : visibleCandidates.length === 0 ? (
+                <div className="py-12 text-center space-y-2">
+                  <p className="text-sm text-gray-600 dark:text-gray-300">
+                    No usable preview images were returned for &ldquo;{productName}&rdquo;.
+                  </p>
+                  <p className="text-xs text-gray-400">
+                    Try uploading a file directly or pasting an HTTPS image URL.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                  {visibleCandidates.map((candidate) => {
+                    const queueIndex = selectedQueue.indexOf(candidate.url);
+                    const isSelected = queueIndex >= 0;
+
+                    return (
+                      <button
+                        key={candidate.url}
+                        type="button"
+                        disabled={uploadingSelected}
+                        onClick={() => toggleCandidateInQueue(candidate.url)}
+                        className={`relative rounded-lg border-2 overflow-hidden text-left transition-all flex flex-col bg-gray-50 dark:bg-gray-800 ${
+                          isSelected
+                            ? queueIndex === 0
+                              ? "border-blue-600 ring-2 ring-blue-500/40"
+                              : "border-emerald-500 ring-2 ring-emerald-500/30"
+                            : "border-gray-200 dark:border-gray-700 hover:border-blue-400"
+                        }`}
+                      >
+                        <div className="relative w-full aspect-square bg-white dark:bg-gray-900 flex items-center justify-center overflow-hidden">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={candidate.url}
+                            alt={candidate.description || productName || "Candidate"}
+                            className="w-full h-full object-contain p-1.5"
+                            loading="lazy"
+                            onError={() =>
+                              setBrokenUrls((prev) => new Set(prev).add(candidate.url))
+                            }
+                          />
+
+                          {/* Source Badge */}
+                          <span
+                            className={`absolute bottom-1.5 left-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                              candidate.source === "amazon"
+                                ? "bg-orange-600/90 text-white"
+                                : "bg-gray-900/75 text-white"
+                            }`}
+                          >
+                            {candidate.source === "amazon" ? "Amazon" : "Web"}
+                          </span>
+
+                          {/* Ordered Queue Badge */}
+                          {isSelected ? (
+                            <span
+                              className={`absolute top-1.5 right-1.5 text-xs font-bold px-2 py-0.5 rounded-full shadow ${
+                                queueIndex === 0
+                                  ? "bg-blue-600 text-white"
+                                  : "bg-emerald-600 text-white"
+                              }`}
+                            >
+                              {queueIndex === 0 ? "1 · Main" : `#${queueIndex + 1}`}
+                            </span>
+                          ) : (
+                            <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full border-2 border-white/80 bg-black/25" />
+                          )}
+                        </div>
+
+                        {candidate.description && (
+                          <p className="p-2 text-[11px] text-gray-600 dark:text-gray-300 line-clamp-2">
+                            {candidate.description}
+                          </p>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer with Live Queue Strip */}
+            <div className="px-5 py-3.5 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60 space-y-2.5">
+              {selectedQueue.length > 0 && (
+                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                  <span className="text-xs font-medium text-gray-500 dark:text-gray-400 shrink-0">
+                    Queue:
+                  </span>
+                  {selectedQueue.map((url, idx) => (
+                    <button
+                      key={url}
+                      type="button"
+                      disabled={uploadingSelected}
+                      onClick={() => toggleCandidateInQueue(url)}
+                      title="Click to remove from queue"
+                      className="relative shrink-0 w-10 h-10 rounded border border-gray-300 dark:border-gray-600 overflow-hidden bg-white"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={url} alt={`Queue ${idx + 1}`} className="w-full h-full object-contain" />
+                      <span
+                        className={`absolute top-0 left-0 text-[9px] font-bold px-1 rounded-br ${
+                          idx === 0 ? "bg-blue-600 text-white" : "bg-emerald-600 text-white"
+                        }`}
+                      >
+                        {idx + 1}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  {images.length > 0 && (
+                    <label className="flex items-center gap-1.5 text-xs text-gray-700 dark:text-gray-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={prependSelected}
+                        onChange={(e) => setPrependSelected(e.target.checked)}
+                        disabled={uploadingSelected}
+                      />
+                      Set #1 as new Primary image
+                    </label>
+                  )}
+                  {selectedQueue.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={uploadingSelected}
+                      onClick={() => setSelectedQueue([])}
+                      className="text-xs text-gray-500 hover:text-red-500 underline"
+                    >
+                      Clear selection
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    disabled={uploadingSelected}
+                    onClick={() => setPickerOpen(false)}
+                    className="btn btn-secondary text-sm"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={uploadingSelected || selectedQueue.length === 0}
+                    onClick={handleUploadSelectedQueue}
+                    className="btn btn-primary text-sm"
+                  >
+                    {uploadingSelected
+                      ? `Uploading ${selectedQueue.length}...`
+                      : `Upload Selected (${selectedQueue.length})`}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

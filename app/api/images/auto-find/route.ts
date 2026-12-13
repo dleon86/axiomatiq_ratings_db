@@ -37,7 +37,9 @@ export async function POST(request: NextRequest) {
       candidates,
       folder: nicheSlug,
       namePrefix: slugify(productName),
+      productName,
       maxImages,
+      requireRelevant: true,
     });
 
     return NextResponse.json({
@@ -49,7 +51,7 @@ export async function POST(request: NextRequest) {
       })),
       message:
         uploaded.length === 0
-          ? "Found candidate images, but none passed quality/host checks. Try uploading manually."
+          ? "No confident match found automatically. Use 'Browse & Pick Images' to choose manually."
           : undefined,
     });
   } catch (error) {

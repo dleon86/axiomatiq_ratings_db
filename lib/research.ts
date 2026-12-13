@@ -69,7 +69,9 @@ export async function researchAndRateProduct(
           candidates: imageCandidates,
           folder: options.imageFolder || niche || "axiomatiq-products",
           namePrefix: slugify(productName),
+          productName,
           maxImages: 1,
+          requireRelevant: true,
         }).catch(() => ({ uploaded: [] as IngestedImage[], attempted: 0 }))
       : Promise.resolve({ uploaded: [] as IngestedImage[], attempted: 0 }),
   ]);
