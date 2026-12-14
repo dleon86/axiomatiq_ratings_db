@@ -6,8 +6,12 @@ Built with **Next.js 15 (App Router)**, **React 19**, **TypeScript**, **Tailwind
 
 * **Admin Platform**: [axiomatiq-ratings-db.vercel.app](https://axiomatiq-ratings-db.vercel.app) *(OAuth admin-gated)*
 * **Live Storefronts Powered by This Database**:
-  * [TasteMongers.com](https://tastemongers.com) (Artisan Cheese)
-  * [EdgeMongers.com](https://edgemongers.com) (Chef's Knives)
+  * [TasteMongers.com](https://tastemongers.com) ([repo](https://github.com/dleon86/tastemongers_website)): Artisan Cheese
+  * [EdgeMongers.com](https://edgemongers.com) ([repo](https://github.com/dleon86/edgemongers_website)): Chef's Knives
+
+| TasteMongers (Artisan Cheese) | EdgeMongers (Chef's Knives) |
+| --- | --- |
+| [![TasteMongers Live Storefront](./docs/images/tastemongers-preview.png)](https://tastemongers.com) | [![EdgeMongers Live Storefront](./docs/images/edgemongers-preview.png)](https://edgemongers.com) |
 
 ---
 
