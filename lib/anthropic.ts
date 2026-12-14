@@ -13,6 +13,7 @@ export function stripCodeFences(raw: string): string {
   return raw
     // Strip reasoning <think>...</think> blocks if user tests a reasoning model
     .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .trim()
     .replace(/^```(?:json)?\s*\n?/i, "")
     .replace(/\n?```\s*$/i, "")
     .trim();
@@ -163,6 +164,7 @@ Also identify:
 3. Retail listing_estimate: typical US USD price (number or null) and ${unitHint}. Prefer exact numbers found in the Amazon/research snippets above.
 
 ${STYLE_GUIDANCE}
+Accuracy rule: Only use research excerpts that are genuinely about "${productName}" and its exact brand/producer. If an excerpt describes a different brand or a different product, ignore that excerpt completely and lower confidence to "low" instead of borrowing another brand's details.
 
 Return ONLY valid JSON (no markdown, no code fences, no explanation):
 ${jsonSchema}`;

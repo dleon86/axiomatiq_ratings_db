@@ -10,7 +10,9 @@
     "migrate": "tsx scripts/migrate.ts",
     "backfill": "tsx scripts/backfill-legacy-data.ts",
     "upload:cheeses": "tsx scripts/upload-cheese-images.ts",
-    "cli": "tsx scripts/cli.ts"
+    "cli": "tsx scripts/cli.ts",
+    "test": "tsx --test tests/validators.test.ts tests/cli-contracts.test.ts",
+    "test:cli-live": "tsx --test tests/cli-live.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.93.0",

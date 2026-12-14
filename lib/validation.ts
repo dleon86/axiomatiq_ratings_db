@@ -1,3 +1,54 @@
+const GENERIC_CERT_TOKENS = new Set(["aoc", "aop", "dop", "igp", "pdo", "pgi"]);
+
+function normalizeProductNameForMatch(name: string): { full: string; tokens: string[] } {
+  const cleaned = name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/['’`]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+  const tokens = cleaned
+    .split(/\s+/)
+    .filter((t) => t.length > 0 && !GENERIC_CERT_TOKENS.has(t));
+
+  return { full: tokens.join(" "), tokens };
+}
+
+export function findExistingProductMatch(
+  suggestionName: string,
+  existingNames: string[]
+): string | null {
+  const cand = normalizeProductNameForMatch(suggestionName);
+  if (!cand.full) return null;
+
+  for (const existing of existingNames) {
+    const ex = normalizeProductNameForMatch(existing);
+    if (!ex.full) continue;
+
+    if (cand.full === ex.full) {
+      return existing;
+    }
+
+    if (cand.tokens.length >= 2 && ex.tokens.length >= 2) {
+      const candSet = new Set(cand.tokens);
+      const exSet = new Set(ex.tokens);
+      let intersection = 0;
+      for (const t of candSet) {
+        if (exSet.has(t)) intersection++;
+      }
+      const union = new Set([...candSet, ...exSet]).size;
+      const jaccard = union > 0 ? intersection / union : 0;
+      if (jaccard >= 0.8) {
+        return existing;
+      }
+    }
+  }
+
+  return null;
+}
+
 export function slugifyProductName(name: string): string {
   const normalized = (name || "")
     .normalize("NFD")

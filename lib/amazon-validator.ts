@@ -49,6 +49,98 @@ const STOP_WORDS = new Set([
   "chef",
 ]);
 
+/**
+ * Generic style, category, origin, or producer suffixes that appear across many
+ * unrelated brands (e.g. "Kindred Creamery Smoked Gouda" vs "Nordic Creamery Smoked Gouda").
+ * Excluding these lets us lock onto the actual brand/proper-noun identifier.
+ */
+const GENERIC_DESCRIPTOR_WORDS = new Set([
+  "smoked",
+  "aged",
+  "sharp",
+  "extra",
+  "medium",
+  "mild",
+  "vintage",
+  "white",
+  "yellow",
+  "raw",
+  "organic",
+  "classic",
+  "pro",
+  "professional",
+  "premium",
+  "reserve",
+  "special",
+  "original",
+  "artisan",
+  "artisanal",
+  "natural",
+  "traditional",
+  "grand",
+  "cru",
+  "creamery",
+  "farms",
+  "farm",
+  "dairy",
+  "valley",
+  "company",
+  "co",
+  "gouda",
+  "cheddar",
+  "brie",
+  "blue",
+  "swiss",
+  "pecorino",
+  "parmesan",
+  "mozzarella",
+  "camembert",
+  "jack",
+  "pepper",
+  "gyuto",
+  "gyutou",
+  "santoku",
+  "nakiri",
+  "petty",
+  "kiritsuke",
+  "sujihiki",
+  "slicer",
+  "bread",
+  "paring",
+  "utility",
+  "cleaver",
+  "damascus",
+  "stainless",
+  "carbon",
+  "steel",
+  "forged",
+  "japanese",
+  "german",
+  "french",
+  "italian",
+  "dutch",
+  "american",
+  "blade",
+  "cutlery",
+  "hollow",
+  "edge",
+  "hand",
+  "made",
+  "handmade",
+  "series",
+  "western",
+  "style",
+  "flagship",
+  "model",
+  "core",
+  "layer",
+  "ergonomic",
+  "handle",
+  "wood",
+  "box",
+  "gift",
+]);
+
 function normalizeText(value: string): string {
   return value
     .normalize("NFD")
@@ -56,7 +148,7 @@ function normalizeText(value: string): string {
     .toLowerCase();
 }
 
-function tokenizeDistinctive(value: string): string[] {
+export function tokenizeDistinctive(value: string): string[] {
   const normalized = normalizeText(value);
   const rawTokens = normalized.split(/[^a-z0-9]+/).filter(Boolean);
   const seen = new Set<string>();
@@ -65,12 +157,67 @@ function tokenizeDistinctive(value: string): string[] {
   for (const token of rawTokens) {
     if (token.length < 2) continue;
     if (STOP_WORDS.has(token)) continue;
+    if (/^\d+$/.test(token)) continue;
     if (seen.has(token)) continue;
     seen.add(token);
     out.push(token);
   }
 
   return out;
+}
+
+/**
+ * Extracts brand / proper-noun tokens that uniquely identify a product beyond
+ * generic style descriptors (e.g., "Nordic" from "Nordic Creamery Smoked Gouda",
+ * "Wusthof" from "Wusthof Classic 8-Inch Chef's Knife").
+ */
+export function extractBrandTokens(productName: string): string[] {
+  return tokenizeDistinctive(productName).filter(
+    (t) => t.length >= 3 && !GENERIC_DESCRIPTOR_WORDS.has(t)
+  );
+}
+
+/**
+ * Extracts blade length in millimeters when present (supports mm, cm, inch/in/").
+ * Returns null if no blade length dimension is found.
+ */
+export function extractBladeLengthMm(text: string): number | null {
+  if (!text) return null;
+  const normalized = normalizeText(text);
+
+  // Match millimeters (e.g. 210mm, 240 mm)
+  const mmMatch = normalized.match(/\b(\d{2,3}(?:\.\d)?)\s*(?:mm|millimeters?)\b/i);
+  if (mmMatch) {
+    const val = Number(mmMatch[1]);
+    if (Number.isFinite(val) && val >= 70 && val <= 400) return val;
+  }
+
+  // Match centimeters (e.g. 21cm, 27 cm)
+  const cmMatch = normalized.match(/\b(\d{1,2}(?:\.\d)?)\s*(?:cm|centimeters?)\b/i);
+  if (cmMatch) {
+    const val = Number(cmMatch[1]) * 10;
+    if (Number.isFinite(val) && val >= 70 && val <= 400) return val;
+  }
+
+  // Match inches (e.g. 8-inch, 8.2 inch, 8.2", 10-1/4")
+  const fracInMatch = normalized.match(/\b(\d{1,2})[-\s]+(\d)\/(\d)\s*(?:inch(?:es)?|in\b|")/i);
+  if (fracInMatch) {
+    const whole = Number(fracInMatch[1]);
+    const num = Number(fracInMatch[2]);
+    const den = Number(fracInMatch[3]);
+    if (den > 0) {
+      const mm = (whole + num / den) * 25.4;
+      if (mm >= 70 && mm <= 400) return Math.round(mm * 10) / 10;
+    }
+  }
+
+  const inMatch = normalized.match(/\b(\d{1,2}(?:\.\d{1,2})?)\s*(?:-|\s)?(?:inch(?:es)?|in\b|")/i);
+  if (inMatch) {
+    const val = Number(inMatch[1]) * 25.4;
+    if (Number.isFinite(val) && val >= 70 && val <= 400) return Math.round(val * 10) / 10;
+  }
+
+  return null;
 }
 
 function isKnifeNiche(nicheSlug?: string): boolean {
@@ -97,7 +244,11 @@ function findUnrequestedTerm(
   return null;
 }
 
-function tokenMatchesTitle(token: string, titleTokenSet: Set<string>, titleTokens: string[]): boolean {
+function tokenMatchesTitle(
+  token: string,
+  titleTokenSet: Set<string>,
+  titleTokens: string[]
+): boolean {
   if (titleTokenSet.has(token)) return true;
   if (token.length >= 4) {
     return titleTokens.some(
@@ -148,6 +299,20 @@ export function validateAmazonTitleMatch(
         reason: `Amazon listing appears to be a knife accessory (${accessoryTerm})`,
       };
     }
+
+    // Check blade-length parity when both product name and Amazon title specify a blade length
+    const requestedMm = extractBladeLengthMm(productName);
+    const titleMm = extractBladeLengthMm(trimmedTitle);
+    if (requestedMm !== null && titleMm !== null) {
+      const diffRatio = Math.abs(requestedMm - titleMm) / Math.max(requestedMm, titleMm);
+      if (diffRatio > 0.12) {
+        return {
+          valid: false,
+          score: 0,
+          reason: `Amazon blade length (${Math.round(titleMm)}mm) does not match requested length (${Math.round(requestedMm)}mm)`,
+        };
+      }
+    }
   }
 
   const productTokens = tokenizeDistinctive(productName);
@@ -158,6 +323,34 @@ export function validateAmazonTitleMatch(
   const titleTokens = tokenizeDistinctive(trimmedTitle);
   const titleTokenSet = new Set(titleTokens);
 
+  // Brand / proper-noun lock: prevent "Nordic Creamery Smoked Gouda" matching "Kindred Creamery Smoked Gouda"
+  const brandTokens = extractBrandTokens(productName);
+  if (brandTokens.length > 0) {
+    const primaryBrand = brandTokens[0];
+    const primaryBrandMatched = tokenMatchesTitle(primaryBrand, titleTokenSet, titleTokens);
+    const anyBrandMatched = brandTokens.some((bt) =>
+      tokenMatchesTitle(bt, titleTokenSet, titleTokens)
+    );
+
+    if (!primaryBrandMatched && !anyBrandMatched) {
+      return {
+        valid: false,
+        score: 0,
+        reason: `Amazon listing is missing required brand/product identifier ("${primaryBrand}")`,
+      };
+    }
+
+    // If product has a clear brand (first distinctive token is a brand token) and multiple words,
+    // require the primary brand token itself to appear (so "Nordic Smoked Gouda" cannot match "Kindred Smoked Gouda").
+    if (brandTokens[0] === productTokens[0] && !primaryBrandMatched) {
+      return {
+        valid: false,
+        score: 0,
+        reason: `Amazon listing does not match primary brand ("${primaryBrand}")`,
+      };
+    }
+  }
+
   let matchedCount = 0;
   for (const token of productTokens) {
     if (tokenMatchesTitle(token, titleTokenSet, titleTokens)) {
@@ -166,7 +359,7 @@ export function validateAmazonTitleMatch(
   }
 
   const score = Number((matchedCount / productTokens.length).toFixed(3));
-  const firstTokenMatched = titleTokenSet.has(productTokens[0]);
+  const firstTokenMatched = tokenMatchesTitle(productTokens[0], titleTokenSet, titleTokens);
 
   if (matchedCount < 1) {
     return {

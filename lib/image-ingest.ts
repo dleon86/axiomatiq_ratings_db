@@ -2,6 +2,7 @@ import dns from "node:dns/promises";
 import net from "node:net";
 import { uploadImage, deleteImage } from "./cloudinary";
 import { verifyProductImageWithVision } from "./vision-verify";
+import { extractBrandTokens } from "./amazon-validator";
 
 const MAX_BYTES = 10 * 1024 * 1024; // 10MB
 const FETCH_TIMEOUT_MS = 10_000;
@@ -174,6 +175,7 @@ export function rankProductImageCandidates(params: {
   niche?: string;
   limit?: number;
 }): RankedImageCandidate[] {
+  const brandTokens = params.productName ? extractBrandTokens(params.productName) : [];
   const tokens = tokenizeProductName(params.productName);
   const nicheTokens = tokenizeProductName(params.niche);
   const seen = new Set<string>();
@@ -191,20 +193,31 @@ export function rankProductImageCandidates(params: {
       .toLowerCase();
 
     let score = 0;
+    const isAmazonCdn = /^https:\/\/m\.media-amazon\.com\/images\/I\//i.test(normUrl);
 
     // Strong boost for verified Amazon product CDN image
-    if (/^https:\/\/m\.media-amazon\.com\/images\/I\//i.test(normUrl)) {
+    if (isAmazonCdn) {
       score += 5;
     } else if (c.source === "amazon") {
       score += 2;
     }
 
-    // Token matches from the actual product name (e.g. "beaufort", "alpage", "tojiro")
+    // Prioritize distinctive brand/proper-noun tokens (prevents "Kindred Smoked Gouda" matching "Nordic Smoked Gouda")
+    let brandHits = 0;
+    for (const bt of brandTokens) {
+      if (hay.includes(bt)) {
+        brandHits++;
+        score += 4;
+      }
+    }
+
+    // Secondary token matches from product name
     let productHits = 0;
     for (const token of tokens) {
+      if (brandTokens.includes(token)) continue;
       if (hay.includes(token)) {
         productHits++;
-        score += 3;
+        score += 1;
       }
     }
 
@@ -218,13 +231,10 @@ export function rankProductImageCandidates(params: {
       score -= 6;
     }
 
-    // Penalize non-Amazon images that have a description yet zero product-name token matches
-    if (
-      tokens.length > 0 &&
-      productHits === 0 &&
-      c.source !== "amazon" &&
-      !/^https:\/\/m\.media-amazon\.com\/images\/I\//i.test(normUrl)
-    ) {
+    // Penalize non-Amazon images that fail to match the product's brand/proper-noun identifier
+    if (brandTokens.length > 0 && brandHits === 0 && !isAmazonCdn) {
+      score -= 3;
+    } else if (tokens.length > 0 && brandHits === 0 && productHits === 0 && !isAmazonCdn) {
       score -= 2;
     }
 
