@@ -90,7 +90,7 @@ function clampScore(value: unknown, min: number, max: number): number {
 }
 
 const STYLE_GUIDANCE =
-  "Writing style rule: Write naturally like a human specialist. Seriously curtail em-dashes (—): avoid them whenever a comma, period, colon, or parentheses works, and use an em-dash only in the rare case where no other punctuation makes sense.";
+  "Writing style rule: Write naturally like a human specialist. Seriously curtail em-dashes (—): avoid them whenever a comma, period, colon, or parentheses works, and use an em-dash only in the rare case where no other punctuation makes sense. For inch measurements inside JSON strings, always write '8-inch' or '8 in.' instead of raw double-quote inch marks so the JSON stays strictly valid.";
 
 export async function analyzeProductResearch(
   productName: string,
@@ -236,9 +236,9 @@ export async function discoverProductsForNiche(params: {
 
   const avoidList =
     params.existingProductNames && params.existingProductNames.length > 0
-      ? `\nNote: The catalog already includes these products (prefer fresh suggestions unless directly asked): ${params.existingProductNames
+      ? `\nEXCLUSION LIST (ALREADY IN CATALOG): Do NOT suggest, repeat, or reword any of the following existing products unless the user's query explicitly names that exact product:\n- ${params.existingProductNames
           .slice(0, 60)
-          .join(", ")}.`
+          .join("\n- ")}`
       : "";
 
   const prompt = `You are a product research assistant for a ${params.displayName || params.nicheName} review website. The user is looking for: "${params.query}"${avoidList}
