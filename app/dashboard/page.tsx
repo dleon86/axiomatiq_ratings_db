@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { authOptions } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { getAiSpendSummary, type AiSpendSummary } from "@/lib/ai-runs";
 
 interface NicheHealth {
   niche_id: number;
@@ -29,10 +30,11 @@ interface DashboardData {
   }[];
   recentProducts: { id: number; name: string; status: string; niche_name: string; created_at: Date }[];
   blogStats: { published: number; drafts: number };
+  aiSpend: AiSpendSummary;
 }
 
 async function getDashboardData(): Promise<DashboardData> {
-  const [nicheHealth, totals, staleCountRow, staleListings, recentProducts, blogStats] =
+  const [nicheHealth, totals, staleCountRow, staleListings, recentProducts, blogStats, aiSpend] =
     await Promise.all([
       sql`
         SELECT
@@ -89,6 +91,7 @@ async function getDashboardData(): Promise<DashboardData> {
           COUNT(*) FILTER (WHERE status = 'draft')::int as drafts
         FROM blog_posts
       `,
+      getAiSpendSummary(6),
     ]);
 
   const totalRow = (totals[0] as { total: number; drafts: number }) || { total: 0, drafts: 0 };
@@ -102,6 +105,7 @@ async function getDashboardData(): Promise<DashboardData> {
     staleListings: staleListings as DashboardData["staleListings"],
     recentProducts: recentProducts as DashboardData["recentProducts"],
     blogStats: (blogStats[0] as DashboardData["blogStats"]) || { published: 0, drafts: 0 },
+    aiSpend,
   };
 }
 
@@ -254,6 +258,83 @@ export default async function DashboardPage() {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+      </div>
+
+      {/* AI Spend & Recent Runs */}
+      <div className="card space-y-4">
+        <div className="flex flex-wrap justify-between items-center gap-2">
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+            AI Spend &amp; Recent Runs
+          </h2>
+          <span className="text-xs text-gray-500 dark:text-gray-400">
+            {data.aiSpend.totalRuns30d} runs (30d)
+            {data.aiSpend.failedRuns30d > 0 ? ` · ${data.aiSpend.failedRuns30d} failed` : ""}
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-700/60 border border-gray-200 dark:border-gray-600">
+            <div className="text-xs text-gray-500 dark:text-gray-400">Today</div>
+            <div className="mt-1 text-xl font-bold font-mono text-gray-900 dark:text-white">
+              ${data.aiSpend.todayUsd.toFixed(4)}
+            </div>
+          </div>
+          <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-700/60 border border-gray-200 dark:border-gray-600">
+            <div className="text-xs text-gray-500 dark:text-gray-400">Last 7 Days</div>
+            <div className="mt-1 text-xl font-bold font-mono text-gray-900 dark:text-white">
+              ${data.aiSpend.last7dUsd.toFixed(4)}
+            </div>
+          </div>
+          <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-700/60 border border-gray-200 dark:border-gray-600">
+            <div className="text-xs text-gray-500 dark:text-gray-400">Last 30 Days</div>
+            <div className="mt-1 text-xl font-bold font-mono text-gray-900 dark:text-white">
+              ${data.aiSpend.last30dUsd.toFixed(4)}
+            </div>
+          </div>
+        </div>
+        {data.aiSpend.recentRuns.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-gray-700">
+                <tr>
+                  <th className="py-1.5 pr-3">Task</th>
+                  <th className="py-1.5 pr-3">Target</th>
+                  <th className="py-1.5 pr-3">Model</th>
+                  <th className="py-1.5 pr-3 text-right">Est. Cost</th>
+                  <th className="py-1.5 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                {data.aiSpend.recentRuns.map((run) => (
+                  <tr key={run.id}>
+                    <td className="py-1.5 pr-3 font-medium capitalize text-gray-900 dark:text-white">
+                      {run.task}
+                    </td>
+                    <td className="py-1.5 pr-3 text-gray-600 dark:text-gray-300 truncate max-w-[200px]">
+                      {run.product_name || "—"}
+                    </td>
+                    <td className="py-1.5 pr-3 font-mono text-gray-500 dark:text-gray-400">
+                      {run.model_id}
+                    </td>
+                    <td className="py-1.5 pr-3 text-right font-mono text-gray-700 dark:text-gray-200">
+                      ${Number(run.estimated_cost_usd || 0).toFixed(4)}
+                    </td>
+                    <td className="py-1.5 text-right">
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                          run.status === "success"
+                            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
+                            : "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
+                        }`}
+                      >
+                        {run.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </div>

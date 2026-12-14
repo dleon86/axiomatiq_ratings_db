@@ -4,9 +4,18 @@ import { authOptions } from "@/lib/auth";
 import { getRubricsForNiche, getTrustedSourcesForNiche, sql } from "@/lib/db";
 import { researchAndRateProduct } from "@/lib/research";
 import { formatAiError } from "@/lib/anthropic";
+import { logAiRun } from "@/lib/ai-runs";
 import type { TavilyImageCandidate } from "@/lib/tavily";
 
 export const maxDuration = 60;
+
+function providerFromModelId(modelId?: string): string {
+  if (!modelId) return "anthropic";
+  const prefix = modelId.split(":")[0];
+  return prefix === "gemini" || prefix === "openrouter" || prefix === "anthropic"
+    ? prefix
+    : "anthropic";
+}
 
 export async function POST(request: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -14,13 +23,21 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  let productName = "";
+  let nicheId = 0;
+  let modelId: string | undefined;
+
   try {
     const body = await request.json();
-    const productName = typeof body.productName === "string" ? body.productName.trim() : "";
-    const nicheId = Number(body.nicheId);
-    const modelId =
+    productName = typeof body.productName === "string" ? body.productName.trim() : "";
+    nicheId = Number(body.nicheId);
+    modelId =
       typeof body.modelId === "string" && body.modelId.trim() ? body.modelId.trim() : undefined;
     const autoFetchImages = Boolean(body.autoFetchImages);
+    const verifyImagesWithVision =
+      body.verifyImagesWithVision !== undefined
+        ? Boolean(body.verifyImagesWithVision)
+        : autoFetchImages;
     const amazonTitle =
       typeof body.amazonTitle === "string" && body.amazonTitle.trim()
         ? body.amazonTitle.trim()
@@ -36,7 +53,11 @@ export async function POST(request: NextRequest) {
     const amazonImages: TavilyImageCandidate[] = Array.isArray(body.amazonImages)
       ? body.amazonImages
           .filter((img: unknown): img is { url: string; description?: string } =>
-            Boolean(img && typeof img === "object" && typeof (img as { url?: unknown }).url === "string")
+            Boolean(
+              img &&
+                typeof img === "object" &&
+                typeof (img as { url?: unknown }).url === "string"
+            )
           )
           .map((img: { url: string; description?: string }) => ({
             url: img.url,
@@ -94,16 +115,36 @@ export async function POST(request: NextRequest) {
         approximatePrice,
         amazonImages,
         autoFetchImages,
+        verifyImagesWithVision,
         imageFolder: niche.slug || "axiomatiq-products",
       }
     );
 
+    await logAiRun({
+      task: "research",
+      nicheId,
+      productName,
+      modelId: result.modelId || modelId || "default",
+      provider: providerFromModelId(result.modelId || modelId),
+      inputTokens: result.usage?.inputTokens ?? 0,
+      outputTokens: result.usage?.outputTokens ?? 0,
+      estimatedCostUsd: result.usage?.estimatedCostUsd ?? 0,
+      status: "success",
+    });
+
     return NextResponse.json(result);
   } catch (error) {
     console.error("Research error:", error);
-    return NextResponse.json(
-      { error: formatAiError(error, "Failed to complete product research") },
-      { status: 500 }
-    );
+    const formatted = formatAiError(error, "Failed to complete product research");
+    await logAiRun({
+      task: "research",
+      nicheId: Number.isInteger(nicheId) && nicheId > 0 ? nicheId : null,
+      productName: productName || null,
+      modelId: modelId || "default",
+      provider: providerFromModelId(modelId),
+      status: "error",
+      errorMessage: formatted,
+    });
+    return NextResponse.json({ error: formatted }, { status: 500 });
   }
 }

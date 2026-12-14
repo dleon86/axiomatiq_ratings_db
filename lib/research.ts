@@ -20,6 +20,7 @@ export interface ResearchOptions {
   approximatePrice?: string;
   amazonImages?: TavilyImageCandidate[];
   autoFetchImages?: boolean;
+  verifyImagesWithVision?: boolean;
   imageFolder?: string;
 }
 
@@ -72,6 +73,7 @@ export async function researchAndRateProduct(
           productName,
           maxImages: 1,
           requireRelevant: true,
+          verifyWithVision: Boolean(options.verifyImagesWithVision),
         }).catch(() => ({ uploaded: [] as IngestedImage[], attempted: 0 }))
       : Promise.resolve({ uploaded: [] as IngestedImage[], attempted: 0 }),
   ]);

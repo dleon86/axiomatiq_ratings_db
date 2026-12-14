@@ -1,6 +1,7 @@
 import { config } from "dotenv";
 import { neon } from "@neondatabase/serverless";
 import { normalizeProductTypes } from "../lib/types";
+import { slugifyProductName } from "../lib/validation";
 
 // Load environment variables from .env file
 config();
@@ -618,6 +619,106 @@ async function cleanCorruptedProductTypes() {
   console.log(`Normalized ${fixed} product type array(s).`);
 }
 
+async function addSettingsAiRunsAndProductSlugs() {
+  console.log("\nCreating app_settings, ai_runs, and backfilling product slugs...");
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value JSONB NOT NULL,
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    )
+  `;
+  console.log("Ensured app_settings table");
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS ai_runs (
+      id SERIAL PRIMARY KEY,
+      task TEXT NOT NULL,
+      niche_id INT REFERENCES niches(id) ON DELETE SET NULL,
+      product_name TEXT,
+      model_id TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      input_tokens INT DEFAULT 0,
+      output_tokens INT DEFAULT 0,
+      estimated_cost_usd NUMERIC(10,6) DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'success',
+      error_message TEXT,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS idx_ai_runs_created_at ON ai_runs (created_at DESC)`;
+  console.log("Ensured ai_runs table and index");
+
+  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS slug TEXT`;
+
+  const allProducts = (await sql`
+    SELECT id, niche_id, name, slug
+    FROM products
+    ORDER BY id ASC
+  `) as Array<{
+    id: number;
+    niche_id: number | null;
+    name: string;
+    slug: string | null;
+  }>;
+
+  const takenByNiche = new Map<string, Set<string>>();
+  const getTakenSet = (nicheId: number | null): Set<string> => {
+    const key = nicheId === null ? "null" : String(nicheId);
+    let set = takenByNiche.get(key);
+    if (!set) {
+      set = new Set<string>();
+      takenByNiche.set(key, set);
+    }
+    return set;
+  };
+
+  // First pass: record existing non-empty slugs per niche
+  for (const row of allProducts) {
+    const existingSlug = row.slug?.trim();
+    if (existingSlug) {
+      getTakenSet(row.niche_id).add(existingSlug);
+    }
+  }
+
+  // Second pass: backfill missing/blank slugs with per-niche deduplication
+  let backfilled = 0;
+  for (const row of allProducts) {
+    if (row.slug && row.slug.trim() !== "") {
+      continue;
+    }
+
+    const taken = getTakenSet(row.niche_id);
+    const baseSlug = slugifyProductName(row.name);
+    let candidate = baseSlug;
+
+    if (taken.has(candidate)) {
+      candidate = `${baseSlug}-${row.id}`;
+    }
+    let suffix = 2;
+    while (taken.has(candidate)) {
+      candidate = `${baseSlug}-${row.id}-${suffix}`;
+      suffix++;
+    }
+
+    taken.add(candidate);
+
+    await sql`
+      UPDATE products
+      SET slug = ${candidate}
+      WHERE id = ${row.id}
+    `;
+    backfilled++;
+  }
+  console.log(`Backfilled ${backfilled} product slug(s).`);
+
+  await sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_products_niche_slug_unique ON products (niche_id, slug)
+  `;
+  console.log("Ensured idx_products_niche_slug_unique index");
+}
+
 async function main() {
   try {
     await createSchema();
@@ -630,6 +731,7 @@ async function main() {
     await seedEdgeMongersNiche();
     await reconcileBlogPostsAndIndexes();
     await cleanCorruptedProductTypes();
+    await addSettingsAiRunsAndProductSlugs();
     console.log("\n=== Migration completed successfully! ===");
     process.exit(0);
   } catch (error) {

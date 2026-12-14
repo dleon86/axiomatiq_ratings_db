@@ -3,6 +3,8 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { normalizeProductTypes } from "@/lib/types";
+import { slugifyProductName } from "@/lib/validation";
+import { publishProductWithGate } from "@/lib/services/products";
 
 function parsePositiveInt(value: string): number | null {
   const parsed = Number(value);
@@ -85,6 +87,7 @@ export async function PUT(
       return NextResponse.json({ error: "Valid niche_id and name are required" }, { status: 400 });
     }
 
+    const slug = slugifyProductName(name);
     const type = normalizeProductTypes(body.type);
     const origin = typeof body.origin === "string" && body.origin.trim() ? body.origin.trim() : null;
     const ratings = body.ratings && typeof body.ratings === "object" ? body.ratings : {};
@@ -136,6 +139,7 @@ export async function PUT(
             SET
               niche_id = ${nicheId},
               name = ${name},
+              slug = ${slug},
               type = ${JSON.stringify(type)}::jsonb,
               origin = ${origin},
               ratings = ${JSON.stringify(ratings)}::jsonb,
@@ -153,6 +157,7 @@ export async function PUT(
             SET
               niche_id = ${nicheId},
               name = ${name},
+              slug = ${slug},
               type = ${JSON.stringify(type)}::jsonb,
               origin = ${origin},
               ratings = ${JSON.stringify(ratings)}::jsonb,
@@ -228,6 +233,24 @@ export async function PATCH(
     const body = await request.json();
     if (body.status !== "draft" && body.status !== "published") {
       return NextResponse.json({ error: "status must be 'draft' or 'published'" }, { status: 400 });
+    }
+
+    if (body.status === "published" && body.validate_ready === true) {
+      const gate = await publishProductWithGate(productId, { force: false });
+      if (!gate.ok) {
+        if (gate.notFound) {
+          return NextResponse.json({ error: "Product not found" }, { status: 404 });
+        }
+        return NextResponse.json(
+          { error: gate.error || "Product is not ready to publish", readiness: gate.readiness },
+          { status: 422 }
+        );
+      }
+      return NextResponse.json({
+        success: true,
+        product: { id: productId, status: "published" },
+        readiness: gate.readiness,
+      });
     }
 
     const result = await sql`

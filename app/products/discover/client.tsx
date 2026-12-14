@@ -106,6 +106,7 @@ export function DiscoverPageClient({ niches, amazonNetworkId }: DiscoverPageClie
             cloudinary_url: autoImages[0]?.url || "",
             images: autoImages,
             status: "draft",
+            on_conflict: "skip",
             research_data: {
               summary: research.summary || "",
               consensus: research.consensus || [],

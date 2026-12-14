@@ -4,6 +4,7 @@ import {
   extractAsin,
   getPartnerTag,
 } from "./amazon";
+import { validateAmazonTitleMatch } from "./amazon-validator";
 
 export interface TavilySearchResult {
   title: string;
@@ -236,7 +237,10 @@ export async function searchProduct(
   };
 }
 
-export async function searchAmazon(productName: string): Promise<AmazonSearchMatch> {
+export async function searchAmazon(
+  productName: string,
+  nicheSlug?: string
+): Promise<AmazonSearchMatch> {
   const partnerTag = getPartnerTag();
   const apiKey = process.env.TAVILY_API_KEY;
 
@@ -263,16 +267,17 @@ export async function searchAmazon(productName: string): Promise<AmazonSearchMat
 
     for (const r of results) {
       const asin = extractAsin(r.url);
-      if (asin) {
-        return {
-          url: buildAmazonAffiliateUrl(asin, partnerTag),
-          asin,
-          direct: true,
-          title: r.title,
-          snippet: r.content,
-          images,
-        };
-      }
+      if (!asin) continue;
+      const check = validateAmazonTitleMatch(productName, r.title, nicheSlug);
+      if (!check.valid) continue;
+      return {
+        url: buildAmazonAffiliateUrl(asin, partnerTag),
+        asin,
+        direct: true,
+        title: r.title,
+        snippet: r.content,
+        images,
+      };
     }
 
     return {
@@ -297,7 +302,7 @@ export async function searchProductImagesOnly(
 
   const images: TavilyImageCandidate[] = [];
   try {
-    const amazon = await searchAmazon(productName);
+    const amazon = await searchAmazon(productName, niche);
     if (amazon.images?.length) {
       images.push(...amazon.images);
     }

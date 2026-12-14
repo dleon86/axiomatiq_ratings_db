@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { sql, getRubricsForNiche } from "@/lib/db";
 import { generateNicheContent, formatAiError } from "@/lib/anthropic";
+import { logAiRun } from "@/lib/ai-runs";
 
 export const maxDuration = 60;
 
@@ -72,6 +73,18 @@ export async function POST(request: NextRequest) {
         min_value: r.min_value,
         max_value: r.max_value,
       })),
+    });
+
+    await logAiRun({
+      task: "audit",
+      nicheId: niche.id,
+      productName: name,
+      modelId: generated.modelId,
+      provider: generated.modelId.split(":")[0] || "anthropic",
+      inputTokens: generated.usage.inputTokens,
+      outputTokens: generated.usage.outputTokens,
+      estimatedCostUsd: generated.usage.estimatedCostUsd,
+      status: "success",
     });
 
     return NextResponse.json(generated);

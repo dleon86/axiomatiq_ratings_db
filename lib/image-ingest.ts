@@ -1,6 +1,7 @@
 import dns from "node:dns/promises";
 import net from "node:net";
 import { uploadImage, deleteImage } from "./cloudinary";
+import { verifyProductImageWithVision } from "./vision-verify";
 
 const MAX_BYTES = 10 * 1024 * 1024; // 10MB
 const FETCH_TIMEOUT_MS = 10_000;
@@ -275,6 +276,8 @@ export async function ingestSingleImageToCloudinary(params: {
   folder: string;
   publicId?: string;
   enforceQuality?: boolean;
+  productName?: string;
+  verifyWithVision?: boolean;
 }): Promise<IngestedImage> {
   const normalizedUrl = normalizeCandidateImageUrl(params.rawUrl);
   const response = await fetchWithSafeRedirects(normalizedUrl);
@@ -306,6 +309,18 @@ export async function ingestSingleImageToCloudinary(params: {
   }
 
   const buffer = Buffer.from(arrayBuffer);
+  if (params.verifyWithVision && params.productName) {
+    const vision = await verifyProductImageWithVision({
+      buffer,
+      mimeType: contentType,
+      productName: params.productName,
+      niche: params.folder,
+    });
+    if (!vision.valid) {
+      throw new Error(`Vision check rejected image: ${vision.reason}`);
+    }
+  }
+
   const uploaded = await uploadImage(buffer, {
     folder: params.folder,
     publicId: params.publicId,
@@ -339,6 +354,7 @@ export async function ingestBestProductImages(params: {
   productName?: string;
   maxImages?: number;
   requireRelevant?: boolean;
+  verifyWithVision?: boolean;
 }): Promise<{ uploaded: IngestedImage[]; attempted: number }> {
   const maxImages = params.maxImages ?? 1;
   const safeFolder =
@@ -374,6 +390,8 @@ export async function ingestBestProductImages(params: {
         folder: safeFolder,
         publicId,
         enforceQuality: true,
+        productName: params.productName,
+        verifyWithVision: params.verifyWithVision ?? false,
       });
       uploaded.push(result);
     } catch {

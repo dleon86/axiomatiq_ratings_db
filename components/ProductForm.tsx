@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Product, RatingRubric, Niche, AffiliateNetwork, ResearchData, ResearchSource } from "@/lib/db";
 import { getPartnerTag, slugify } from "@/lib/amazon";
+import { validatePublishReadiness } from "@/lib/validation";
 import { RatingInput, ConfidenceLevel } from "./RatingInput";
 import { AsinLookup } from "./AsinLookup";
 import { ResearchPanel, ResearchPanelResult } from "./ResearchPanel";
@@ -89,6 +90,18 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
   const descriptionLabel = selectedNiche?.description_field_label || "Tasting Notes";
   const pairingLabel = selectedNiche?.pairing_field_label || "Pairing Suggestions";
   const partnerTag = getPartnerTag();
+
+  const readiness = validatePublishReadiness({
+    name: formData.name,
+    type: formData.type,
+    origin: formData.origin,
+    tasting_notes: formData.tasting_notes,
+    images: formData.images,
+    cloudinary_url: formData.cloudinary_url,
+    ratings: formData.ratings,
+    rubrics,
+    listings,
+  });
 
   useEffect(() => {
     if (formData.niche_id) {
@@ -390,13 +403,58 @@ export function ProductForm({ product, niches, networks, initialNicheId }: Produ
   return (
     <form onSubmit={handleSubmit} className="space-y-8">
       {product && formData.status === "draft" && (
-        <div className="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg p-3 flex items-center gap-2">
-          <span className="inline-block px-2 py-0.5 text-xs font-semibold bg-yellow-100 dark:bg-yellow-800 text-yellow-700 dark:text-yellow-300 rounded">
-            Draft
-          </span>
-          <span className="text-sm text-yellow-700 dark:text-yellow-300">
-            This product is hidden from the public site. Click <strong>Publish</strong> below when ready.
-          </span>
+        <div
+          className={`rounded-lg p-3.5 border space-y-2 ${
+            readiness.ready
+              ? "bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800"
+              : "bg-yellow-50 dark:bg-yellow-900/20 border-yellow-200 dark:border-yellow-800"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="inline-block px-2 py-0.5 text-xs font-semibold bg-yellow-100 dark:bg-yellow-800 text-yellow-700 dark:text-yellow-300 rounded">
+                Draft
+              </span>
+              <span className="text-sm font-medium text-gray-800 dark:text-gray-200">
+                {readiness.ready
+                  ? "Ready to publish! All required fields are complete."
+                  : "Hidden from public site. Complete required fields before publishing."}
+              </span>
+            </div>
+            <span
+              className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
+                readiness.ready
+                  ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300"
+                  : "bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300"
+              }`}
+            >
+              Readiness: {readiness.score}%
+            </span>
+          </div>
+          {readiness.missing.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 text-xs">
+              {readiness.missing.map((item) => (
+                <span
+                  key={item}
+                  className="px-2 py-0.5 rounded bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300 font-medium"
+                >
+                  Required: {item}
+                </span>
+              ))}
+            </div>
+          )}
+          {readiness.warnings.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 text-xs">
+              {readiness.warnings.map((item) => (
+                <span
+                  key={item}
+                  className="px-2 py-0.5 rounded bg-amber-100/80 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300"
+                >
+                  Tip: {item}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
