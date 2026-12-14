@@ -441,7 +441,8 @@ export async function researchAndCreateDraftService(
     amazonSnippet,
     approximatePrice: params.approximatePrice,
     amazonImages,
-    autoFetchImages: params.autoFetchImages,
+    // Never upload orphaned images to Cloudinary during --dry-run
+    autoFetchImages: params.dryRun ? false : params.autoFetchImages,
     imageFolder: niche.slug || "axiomatiq-products",
     verifyImagesWithVision: params.verifyImagesWithVision,
   };

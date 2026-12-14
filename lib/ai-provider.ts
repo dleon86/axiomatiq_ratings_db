@@ -115,6 +115,39 @@ async function callAnthropic(
   };
 }
 
+async function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchWithTransientRetry(
+  url: string,
+  init: RequestInit,
+  retries: number = 2
+): Promise<Response> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const response = await fetch(url, init);
+      if (
+        response.ok ||
+        (response.status >= 400 &&
+          response.status < 500 &&
+          response.status !== 408 &&
+          response.status !== 429)
+      ) {
+        return response;
+      }
+      if (attempt === retries) return response;
+      await sleep(1200 * (attempt + 1));
+    } catch (err) {
+      lastError = err;
+      if (attempt === retries) throw err;
+      await sleep(1200 * (attempt + 1));
+    }
+  }
+  throw lastError;
+}
+
 async function callGemini(
   model: CuratedAiModel,
   prompt: string,
@@ -140,7 +173,7 @@ async function callGemini(
     generationConfig.responseMimeType = "application/json";
   }
 
-  const response = await fetch(endpoint, {
+  const response = await fetchWithTransientRetry(endpoint, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -226,7 +259,7 @@ async function callOpenRouter(
 
   const siteUrl = process.env.NEXTAUTH_URL || "https://axiomatiq-ratings-db.vercel.app";
 
-  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+  const response = await fetchWithTransientRetry("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
